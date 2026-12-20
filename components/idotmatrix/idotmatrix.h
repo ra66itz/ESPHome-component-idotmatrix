@@ -2,8 +2,8 @@
 
 // iDotMatrix-Unterstuetzung fuer die DonKracho-Komponente (BLE-LED-Matrix).
 //
-// Der BLE-Teil ist derselbe wie beim iPixel-Panel (Dienst 0x00FA, Schreiben
-// 0xFA02, Melden 0xFA03) - die Befehle sind aber ein anderes Protokoll.
+// BLE-Dienst 0x00FA (000000fa-0000-1000-8000-00805f9b34fb), Schreiben 0xFA02,
+// Melden 0xFA03. Die Befehle sind das iDotMatrix-Protokoll.
 // Aufbau der Textnachricht und CRC32 nach der oeffentlichen Protokolldoku
 // (8none1/idotmatrix, markusressel/idotmatrix-api-client, Wolphwood/
 // js-idotmatrix-library):
@@ -28,6 +28,7 @@
 #include "esphome/components/light/light_output.h"
 #include "esphome/components/light/light_state.h"
 #include "esphome/components/number/number.h"
+#include "esphome/components/select/select.h"
 #include "esphome/components/switch/switch.h"
 #include "esphome/components/text/text.h"
 #include "esphome/core/component.h"
@@ -72,6 +73,10 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   void set_text_speed_value(float speed);
   void set_text_mode_value(float mode);
   void set_text_color_mode_value(float mode);
+  void set_text_mode_index(uint8_t index);
+  void set_text_color_mode_index(uint8_t index);
+  void set_text_mode_select(select::Select *s) { this->text_mode_select_ = s; }
+  void set_text_color_mode_select(select::Select *s) { this->text_color_mode_select_ = s; }
   void set_brightness(float percent);
   void set_screen(bool on);
   void set_color(uint8_t r, uint8_t g, uint8_t b);
@@ -114,6 +119,9 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   uint8_t mode_{1};        // 0 fest .. 8 filling; 1 = Laufschrift
   uint8_t speed_{80};      // 0..100
   uint8_t color_mode_{0};  // 0 weiss, 1 RGB, 2..5 Regenbogen-Varianten
+  select::Select *text_mode_select_{nullptr};
+  select::Select *text_color_mode_select_{nullptr};
+  bool select_synced_{false};
   uint8_t r_{255};
   uint8_t g_{255};
   uint8_t b_{255};
@@ -164,27 +172,27 @@ class TextSpeedNumber : public number::Number, public Parented<IDotMatrix> {
   }
 };
 
-class TextModeNumber : public number::Number, public Parented<IDotMatrix> {
+class TextModeSelect : public select::Select, public Parented<IDotMatrix> {
  public:
-  TextModeNumber() = default;
+  TextModeSelect() = default;
 
  protected:
-  void control(float value) override {
+  void control(size_t index) override {
     if (this->parent_ != nullptr)
-      this->parent_->set_text_mode_value(value);
-    this->publish_state(value);
+      this->parent_->set_text_mode_index(static_cast<uint8_t>(index));
+    this->publish_state(index);
   }
 };
 
-class TextColorModeNumber : public number::Number, public Parented<IDotMatrix> {
+class TextColorModeSelect : public select::Select, public Parented<IDotMatrix> {
  public:
-  TextColorModeNumber() = default;
+  TextColorModeSelect() = default;
 
  protected:
-  void control(float value) override {
+  void control(size_t index) override {
     if (this->parent_ != nullptr)
-      this->parent_->set_text_color_mode_value(value);
-    this->publish_state(value);
+      this->parent_->set_text_color_mode_index(static_cast<uint8_t>(index));
+    this->publish_state(index);
   }
 };
 

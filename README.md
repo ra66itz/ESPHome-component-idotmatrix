@@ -60,8 +60,8 @@ Font: the 8x16 glyph bitmaps in `components/idotmatrix/font8x16.h` are derived f
 | `text` | `kind: panel_address` | BLE address of the panel (`AA:BB:CC:DD:EE:FF`); set at runtime, stored in flash, connection re-established immediately |
 | `number` | `brightness` | Display brightness, 5–100 |
 | `number` | `text_speed` | Scroll speed, 0–100 |
-| `number` | `text_mode` | 0 fixed, 1 marquee, 2 reversed marquee, 3 vertical rising, 4 vertical lowering, 5 blinking, 6 fading, 7 tetris, 8 filling |
-| `number` | `text_color_mode` | 0 white, 1 fixed RGB colour (from the light entity), 2–5 rainbow/gradient modes |
+| `select` | `text_mode` | Named text motion/effect: Feststehend (fixed), Laufschrift (marquee), Rückwärts (reversed marquee), Senkrecht hoch (vertical rising), Senkrecht runter (vertical lowering), Blinken (blinking), Verblassen (fading), Tetris, Füllen (filling) — option index = protocol value 0–8 |
+| `select` | `text_color_mode` | Named colour mode: Weiß (white), Eigene Farbe (fixed RGB colour from the light entity), Regenbogen / Regenbogen 2–4 (gradient modes) — option index = protocol value 0–5 |
 | `switch` | `screen` | Screen on / off |
 | `light` | (`platform: idotmatrix`) | RGB text colour and display brightness (as a light: on/off, colour, brightness) |
 
@@ -69,7 +69,17 @@ Component options (`idotmatrix:`):
 
 - `text_cell: 16` (default) — compact 8x16 pixel character cell; `32` — 16x32 cell (glyphs
   scaled 2x, bigger letters, roughly 3x the BLE traffic per character)
-- `text_speed`, `text_mode`, `text_color_mode` — initial values for the numbers above
+- `text_speed`, `text_mode`, `text_color_mode` — initial values for the entities above
+  (`text_mode` / `text_color_mode` accept the protocol numbers 0–8 / 0–5)
+
+### One font, one size — why
+
+The panel has no font engine: it displays raw 1-bit bitmaps that the ESP32 sends. This component
+embeds a single 8x16 bitmap font (`font8x16.h`, ASCII 0x20–0x7E) and renders every character on
+the ESP32. Character size is chosen at build time with `text_cell:` (8x16 or 16x32, the latter is
+the same glyphs scaled 2x) and is not exposed in the web UI. More fonts would mean embedding more
+bitmap tables; making the cell size switchable at runtime is possible (re-sending the text with
+the other cell layout) and would just need a small select entity.
 
 Beyond the entities, lambdas can call the component directly, e.g.
 `id(idm).set_text("HALLO");`, `id(idm).set_screen(false);`,

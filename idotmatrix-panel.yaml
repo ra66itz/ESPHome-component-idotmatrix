@@ -16,7 +16,7 @@ esphome:
   friendly_name: ${friendly_name}
   project:
     name: "tilllt.idotmatrix-panel"
-    version: "1.0.1"
+    version: "1.0.2"
 
 esp32:
   variant: esp32s3
@@ -72,6 +72,9 @@ number:
       name: "Helligkeit"
     text_speed:
       name: "Tempo"
+
+select:
+  - platform: idotmatrix
     text_mode:
       name: "Textmodus"
     text_color_mode:

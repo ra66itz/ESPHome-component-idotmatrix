@@ -5,7 +5,7 @@ from esphome.const import CONF_ID
 
 CODEOWNERS = ["@tilllt"]
 DEPENDENCIES = ["ble_client"]
-AUTO_LOAD = ["light", "number", "switch", "text"]
+AUTO_LOAD = ["light", "number", "select", "switch", "text"]
 
 CONF_IDOTMATRIX = "idotmatrix"
 CONF_TEXT_CELL = "text_cell"

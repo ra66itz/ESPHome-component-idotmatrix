@@ -71,6 +71,9 @@ number:
       name: "Helligkeit"
     text_speed:
       name: "Tempo"
+
+select:
+  - platform: idotmatrix
     text_mode:
       name: "Textmodus"
     text_color_mode:

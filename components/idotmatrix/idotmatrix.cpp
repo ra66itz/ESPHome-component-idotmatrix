@@ -215,6 +215,12 @@ void IDotMatrix::loop() {
     this->mac_text_->publish_state(format_mac_(this->panel_mac_));
     this->mac_synced_ = true;
   }
+  // Auswahlfelder einmal auf die Vorgaben aus der YAML stellen
+  if (!this->select_synced_ && this->text_mode_select_ != nullptr && this->text_color_mode_select_ != nullptr) {
+    this->text_mode_select_->publish_state(static_cast<size_t>(this->mode_));
+    this->text_color_mode_select_->publish_state(static_cast<size_t>(this->color_mode_));
+    this->select_synced_ = true;
+  }
   if (!this->connected_ || this->handle_ == 0)
     return;
 
@@ -308,20 +314,30 @@ void IDotMatrix::set_text_speed_value(float speed) {
   this->refresh();
 }
 
-void IDotMatrix::set_text_mode_value(float mode) {
-  uint8_t v = static_cast<uint8_t>(lroundf(mode));
-  if (v == this->mode_)
+void IDotMatrix::set_text_mode_index(uint8_t index) {
+  if (index > 8 || index == this->mode_)
     return;
-  this->mode_ = v;
+  this->mode_ = index;
   this->refresh();
 }
 
-void IDotMatrix::set_text_color_mode_value(float mode) {
-  uint8_t v = static_cast<uint8_t>(lroundf(mode));
-  if (v == this->color_mode_)
+void IDotMatrix::set_text_color_mode_index(uint8_t index) {
+  if (index > 5 || index == this->color_mode_)
     return;
-  this->color_mode_ = v;
+  this->color_mode_ = index;
   this->refresh();
+}
+
+void IDotMatrix::set_text_mode_value(float mode) {
+  if (mode < 0.0f)
+    return;
+  this->set_text_mode_index(static_cast<uint8_t>(lroundf(mode)));
+}
+
+void IDotMatrix::set_text_color_mode_value(float mode) {
+  if (mode < 0.0f)
+    return;
+  this->set_text_color_mode_index(static_cast<uint8_t>(lroundf(mode)));
 }
 
 // ---------------------------------------------------------------------------
