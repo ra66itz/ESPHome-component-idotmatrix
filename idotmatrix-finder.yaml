@@ -1,0 +1,60 @@
+# Finder-Firmware: sucht BLE-Geräte in der Nähe und schreibt Adresse + Name ins
+# Log. Gedacht für den Web-Installer (docs/index.html) – WLAN kommt per Improv
+# über USB, es müssen keine secrets.yaml angefasst werden.
+#
+# Board: M5Stack AtomS3 (ESP32-S3, 8 MB Flash). Logs gehen über den nativen
+# USB-Anschluss (USB_SERIAL_JTAG), damit die serielle Konsole im Browser
+# (ESP Web Tools, „Logs & Console“) mitliest.
+substitutions:
+  name: idotmatrix-finder
+  friendly_name: iDotMatrix Finder
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  project:
+    name: "tilllt.idotmatrix-finder"
+    version: "1.0.0"
+
+esp32:
+  variant: esp32s3
+  board: m5stack-atoms3
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+  hardware_uart: USB_SERIAL_JTAG
+
+wifi:
+  ap:
+    ssid: "iDotMatrix Finder"
+    password: "idotmatrix"
+
+captive_portal:
+
+web_server:
+  port: 80
+
+improv_serial:
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+    interval: 700ms
+    window: 300ms
+  # Jede Adresse nur einmal ausgeben und auch namenlose Geräte zeigen – viele
+  # Panels werben ohne Namen. Ausgabe:  AA:BB:CC:DD:EE:FF  IDM-xxxx  (-52 dBm)
+  on_ble_advertise:
+    - then:
+        - lambda: |-
+            static std::vector<std::string> seen;
+            std::string a = x.address_str();
+            for (const auto &s : seen) {
+              if (s == a) return;
+            }
+            seen.push_back(a);
+            std::string n = x.get_name();
+            ESP_LOGI("scan", "%s  %s  (%d dBm)", a.c_str(),
+                     n.empty() ? "(ohne Namen)" : n.c_str(), x.get_rssi());

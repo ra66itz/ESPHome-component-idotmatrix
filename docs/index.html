@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iDotMatrix Web-Installer</title>
+<style>
+  :root {
+    --gruen: #2ea043;
+    --gruen-dunkel: #237a33;
+    --text: #1f2328;
+    --grau: #59636e;
+    --linie: #d1d9e0;
+    --karte: #ffffff;
+    --hintergrund: #f6f8fa;
+    --code: #eff1f3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    background: var(--hintergrund);
+    line-height: 1.55;
+  }
+  header {
+    background: #0d1117;
+    color: #e6edf3;
+    padding: 28px 20px 24px;
+  }
+  header .innen { max-width: 820px; margin: 0 auto; }
+  header h1 { margin: 0 0 6px; font-size: 26px; }
+  header p { margin: 0; color: #9da7b3; }
+  main { max-width: 820px; margin: 0 auto; padding: 20px 20px 60px; }
+  .karte {
+    background: var(--karte);
+    border: 1px solid var(--linie);
+    border-radius: 10px;
+    padding: 18px 20px;
+    margin: 16px 0;
+  }
+  h2 { font-size: 19px; margin: 0 0 10px; }
+  .nummer {
+    display: inline-block;
+    width: 26px; height: 26px;
+    line-height: 26px;
+    text-align: center;
+    border-radius: 50%;
+    background: var(--gruen);
+    color: #fff;
+    font-weight: 700;
+    font-size: 14px;
+    margin-right: 8px;
+    vertical-align: 2px;
+  }
+  ul { margin: 8px 0 0 18px; padding: 0; }
+  li { margin: 4px 0; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 0.94em; }
+  pre {
+    background: #0d1117;
+    color: #e6edf3;
+    padding: 12px 14px;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 0.94em;
+  }
+  pre code { background: transparent; padding: 0; }
+  esp-web-install-button { display: inline-block; margin: 6px 0; }
+  .hinweis {
+    border-left: 4px solid var(--gruen);
+    background: #eaf7ed;
+    padding: 10px 14px;
+    border-radius: 0 6px 6px 0;
+    margin: 10px 0;
+  }
+  .warnung {
+    border-left: 4px solid #d29922;
+    background: #fff8e5;
+    padding: 10px 14px;
+    border-radius: 0 6px 6px 0;
+    margin: 10px 0;
+  }
+  a { color: var(--gruen-dunkel); }
+  footer {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 0 20px 40px;
+    color: var(--grau);
+    font-size: 14px;
+  }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <div class="innen">
+    <h1>iDotMatrix Web-Installer</h1>
+    <p>Firmware für den ESP32 direkt aus dem Browser flashen – kein ESPHome, kein Git, kein Terminal.</p>
+  </div>
+</header>
+
+<main>
+  <div class="karte">
+    <h2>Vorher bereitlegen</h2>
+    <ul>
+      <li><strong>Chrome oder Edge</strong> am Computer (Firefox und Safari können das nicht).</li>
+      <li>Ein <strong>USB-Datenkabel</strong> und den <strong>ESP32 (M5Stack AtomS3)</strong> mit USB-C-Buchse.</li>
+      <li>Das Panel einschalten und die <strong>iDotMatrix-App schließen</strong> – eine offene App belegt die Bluetooth-Verbindung.</li>
+    </ul>
+  </div>
+
+  <div class="karte">
+    <h2><span class="nummer">1</span>Finder-Firmware installieren</h2>
+    <p>Die Finder-Firmware sucht Geräte in der Nähe und schreibt ihre Bluetooth-Adresse ins Log.
+      Es steckt sonst nichts drin – kein WLAN nötig, keine Einstellungen.</p>
+
+    <esp-web-install-button manifest="finder/manifest.json">
+      <span slot="activate">
+        <button style="padding:12px 26px;font-size:16px;font-weight:600;border:0;border-radius:999px;background:#2ea043;color:#fff;cursor:pointer;">
+          Finder-Firmware installieren
+        </button>
+      </span>
+      <span slot="unsupported">Dein Browser kann keine Geräte flashen. Bitte Chrome oder Edge nehmen.</span>
+      <span slot="not-allowed">Diese Seite muss über HTTPS geladen sein (ist sie hier automatisch).</span>
+    </esp-web-install-button>
+
+    <ul>
+      <li>Im Dialog <strong>Connect</strong> klicken und die serielle Schnittstelle wählen
+        (heißt meist <em>USB JTAG/serial debug unit</em> oder <em>USB-Serial</em>).</li>
+      <li>Die Firmware wird geschrieben, danach startet der ESP32 neu.</li>
+      <li>Fragt der Dialog nach dem WLAN (Improv): <strong>2,4-GHz-Netz</strong> wählen und Passwort eingeben –
+        dann ist das Gerät später auch im Netz erreichbar. Das WLAN ist für diesen Schritt aber nicht nötig.</li>
+    </ul>
+  </div>
+
+  <div class="karte">
+    <h2><span class="nummer">2</span>Adresse des Panels ablesen</h2>
+    <p>Im Installer-Dialog auf <strong>Logs &amp; Console</strong> wechseln (nach dem Flashen nicht schließen, der Dialog
+      ist die Konsole). Dort tauchen Zeilen auf wie:</p>
+<pre><code>[I][scan]: AA:BB:CC:DD:EE:FF  IDM-a1b2  (-52 dBm)
+[I][scan]: 11:22:33:44:55:66  (ohne Namen)  (-71 dBm)</code></pre>
+    <ul>
+      <li>Das gesuchte Panel heißt typischerweise <strong>IDM-…</strong>.</li>
+      <li>Es erscheint nur <strong>einmal</strong> – jede Adresse wird genau eine Zeile gespeichert.</li>
+      <li><strong>Zuordnungstrick:</strong> Panel kurz aus- und wieder einschalten – die dann neu dazukommende Zeile
+        gehört zum Panel. Manche Panels werben ohne Namen, dann steht dort <code>(ohne Namen)</code>.</li>
+      <li>Die Adresse mit den Doppelpunkten notieren, z.&nbsp;B. <code>AA:BB:CC:DD:EE:FF</code>.</li>
+    </ul>
+    <div class="hinweis"><strong>Was du sehen musst:</strong> eine gefundene Zeile, die beim Aus- und Einschalten des
+      Panels neu erscheint. Bleibt alles still, unten bei „Wenn etwas nicht klappt“ nachsehen.</div>
+  </div>
+
+  <div class="karte">
+    <h2><span class="nummer">3</span>Betriebs-Firmware</h2>
+    <p>Die Betriebs-Firmware redet direkt mit dem Panel. Dabei steckt die Bluetooth-Adresse fest in der Firmware,
+      weil jede Anzeige genau ein Panel bespielt. Deshalb gibt es hier pro Panel einen eigenen Knopf:</p>
+    <ol>
+      <li>Adresse aus Schritt&nbsp;2 weitergeben (an den Bastel-Hermes, der baute die Firmware mit der Adresse).</li>
+      <li>Der fertige Knopf erscheint hier – klicken, flashen, WLAN im Dialog eintragen, fertig.</li>
+    </ol>
+    <p>Wer selbst baut: die YAML-Beispiele im <a href="https://github.com/tilllt/ESPHome-component-idotmatrix">Repo</a>
+      (<code>idotmatrix-ESP32-S3.yaml</code>) beschreiben dieselbe Firmware inklusive ESPHome Device Builder/CLI-Weg.</p>
+  </div>
+
+  <div class="karte">
+    <h2>Wenn etwas nicht klappt</h2>
+    <details open>
+      <summary>Der Installieren-Knopf ist grau oder zeigt „not supported“</summary>
+      <p>Falscher Browser – Chrome oder Edge (auch Chrome auf Android) verwenden. Die Seite muss über HTTPS
+        geladen sein.</p>
+    </details>
+    <details>
+      <summary>Kein serieller Anschluss im Dialog zu sehen</summary>
+      <p>Kabel ohne Datenleitungen? Anderes USB-Kabel oder anderen USB-Port probieren. Linux: fehlende Rechte auf
+        <code>/dev/ttyACM*</code> (Gruppe dialout).</p>
+    </details>
+    <details>
+      <summary>Flashen bricht ab oder hängt</summary>
+      <p>USB-Kabel abziehen, die kleine Taste am ESP32 gedrückt halten, Kabel wieder anstecken, Taste loslassen –
+        dann nochmal versuchen. Der Dialog schadet nicht, der ESP32 lässt sich so oft neu flashen.</p>
+    </details>
+    <details>
+      <summary>Das Panel taucht im Log nicht auf</summary>
+      <p>iDotMatrix-App geschlossen? Panel an und leuchtet? Steht der Atom ganz nah (unter 1&nbsp;m) am Panel?
+        Und: Die Logs laufen nur, solange der Dialog offen und der ESP32 am USB-Kabel ist.</p>
+    </details>
+    <details>
+      <summary>Zeilen im Log hören auf</summary>
+      <p>Jede Adresse wird einmal geloggt; neue Zeilen kommen nur von neuen Geräten. Panel aus-/einschalten erzeugt
+        wieder eine Zeile.</p>
+    </details>
+  </div>
+</main>
+
+<footer>
+  Komponente: <a href="https://github.com/tilllt/ESPHome-component-idotmatrix">tilllt/ESPHome-component-idotmatrix</a>
+  (Fork von DonKracho, CC-BY-NC-SA 4.0, mit KI-Unterstützung geschrieben). Flashen im Browser mit
+  <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.
+</footer>
+
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</body>
+</html>

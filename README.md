@@ -85,7 +85,21 @@ write-without-response when the characteristic offers it (otherwise write-with-r
 
 ## Installation
 
-### Option A: ESPHome Device Builder (desktop app)
+### Option A: Web installer in the browser (no toolchain)
+
+Open **<https://tilllt.github.io/ESPHome-component-idotmatrix/>** in Chrome or Edge and follow the three
+steps on the page: flash the finder firmware over USB, read the panel's BLE address from the serial log
+console shown in the dialog, and flash the per-panel firmware (see below).
+
+- `idotmatrix-finder.yaml` in this repo is the source of the finder firmware: ESP32-S3 / M5Stack AtomS3,
+  logs on the native USB port (`USB_SERIAL_JTAG`), Wi-Fi provisioned over USB via `improv_serial`
+  (Improv Serial, ESP Web Tools prompts for SSID/password), BLE scan showing every unique address once. Its
+  prebuilt `firmware.factory.bin` and manifest live under `docs/finder/` and are served by GitHub Pages.
+- Because `ble_client` requires the panel's MAC at build time, one firmware binary fits exactly one panel.
+  The page therefore hosts a ready-to-click installer per panel once the address is known; the generic
+  builder binaries stay in `docs/finder/` only.
+
+### Option B: ESPHome Device Builder (desktop app)
 
 1. Copy `idotmatrix-ESP32-S3.yaml` into the ESPHome configuration directory
    (`C:\Users\<name>\esphome\` on Windows, you can rename it).
@@ -107,7 +121,7 @@ write-without-response when the characteristic offers it (otherwise write-with-r
    ESPHome Device Builder) where you can type text, change speed/mode/colour and switch the
    screen off.
 
-### Option B: ESPHome CLI
+### Option C: ESPHome CLI
 
 ```bash
 pip install esphome          # >= 2026.12.0
