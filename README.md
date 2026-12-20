@@ -6,6 +6,53 @@
 
 This repository contains an ESPHome external component that provides control of a Bluetooth‐enabled iPixel display. It is non intrusive, means no modification of the display is required. It just emulates the known iPixel Color App commands. At least ESPHome version 2025.11.0 is required.
 
+---
+
+## Fork: iDotMatrix support (`idotmatrix_ble`)
+
+This fork ([tilllt/ESPHome-component-iPixel-ble](https://github.com/tilllt/ESPHome-component-iPixel-ble)) adds a
+second, independent component, `components/idotmatrix_ble`, for **iDotMatrix** panels — the boards controlled by
+the iDotMatrix app (BLE device name starts with `IDM-`, 16x16 / 32x32 / 64x64).
+
+iDotMatrix uses the same GATT service and characteristics as the iPixel boards (service 0x00FA, write 0xFA02,
+notify 0xFA03) but a completely different command protocol. It is therefore a separate component rather than a
+mode switch inside `ipixel_ble`; the original `ipixel_ble` component is untouched.
+
+**Status:** compiles for ESP32-S3 / M5Stack AtomS3 with ESPHome 2026.12.1 (RAM 39 %, Flash 31 %). The commands are
+implemented from the public protocol documentation ([8none1/idotmatrix](https://github.com/8none1/idotmatrix),
+[markusressel/idotmatrix-api-client](https://github.com/markusressel/idotmatrix-api-client),
+[Wolphwood/js-idotmatrix-library](https://github.com/Wolphwood/js-idotmatrix-library)). **Tested on real hardware: not yet** — see "Testing" below.
+
+What is implemented:
+
+- **Text** (`text:` entity): scrolling text; per-character 8x16 bitmaps (option `text_cell: 16`, compact cell) or
+  16x32 (`text_cell: 32`, glyph scaled 2x), 16-byte message header + 14-byte text metadata + CRC32 as in the
+  protocol docs. Font: 8x16 ASCII 0x20..0x7E derived from the public-domain [font8x8](https://github.com/dhepper/font8x8).
+- **Text modes** (`text_mode:` number 0–8): 0 fixed, 1 marquee, 2 reversed marquee, 3 vertical rising,
+  4 vertical lowering, 5 blinking, 6 fading, 7 tetris, 8 filling.
+- **Text colour modes** (`text_color_mode:` number 0–5): 0 white, 1 fixed RGB colour (taken from the light
+  entity), 2–5 gradient / rainbow modes.
+- **Speed** (`text_speed:` number 0–100).
+- **Brightness** (`brightness:` number 5–100, also driven by the light entity's brightness).
+- **Screen on/off** (`screen:` switch).
+- Reconnect handling: after a connection is (re)established the screen state, brightness and the last text are
+  sent again. Chunks are paced 20 ms apart like the vendor app; MTU is taken from the negotiated value.
+
+Not implemented (yet): images, GIF upload, clocks, effects, graffiti drawing, countdown, scoreboard, alarm.
+
+Example configuration: [`idotmatrix-ESP32-S3.yaml`](idotmatrix-ESP32-S3.yaml) (M5Stack AtomS3, 8 MB flash, no PSRAM).
+Required `secrets.yaml` keys: `wifi_ssid`, `wifi_password`, `hotspot_password`, `idotmatrix_mac`,
+`esphome_api_key` (32 bytes base64), `esphome_ota_password`.
+
+Testing:
+
+1. Find the panel's BLE address: scan for a device named `IDM-…` (e.g. with a small `esp32_ble_tracker` config or
+   any BLE scanner app). The vendor app does not show the MAC.
+2. Put it in `secrets.yaml` as `idotmatrix_mac` and flash the example.
+3. Open the device's web server, open the "Text" entity and enter something — the panel should scroll the text.
+   Log lines to expect: `idotmatrix_ble: verbunden: handle=…, ohne Antwort=…, MTU=…` and
+   `idotmatrix_ble: Text anzeigen (12 Zeichen): '…'`.
+
 ## Update 2026/08/12
 Thank you for providing PRs. Fixed compiling errors and sdt::time automatically fixed the 1 h dst offset.  
 There are still warings about the update_interval, but 'never' was intended and is allowed according the documentation to minimize the ble traffic.

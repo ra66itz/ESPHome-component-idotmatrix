@@ -1,0 +1,181 @@
+#pragma once
+
+// iDotMatrix-Unterstuetzung fuer die DonKracho-Komponente (BLE-LED-Matrix).
+//
+// Der BLE-Teil ist derselbe wie beim iPixel-Panel (Dienst 0x00FA, Schreiben
+// 0xFA02, Melden 0xFA03) - die Befehle sind aber ein anderes Protokoll.
+// Aufbau der Textnachricht und CRC32 nach der oeffentlichen Protokolldoku
+// (8none1/idotmatrix, markusressel/idotmatrix-api-client, Wolphwood/
+// js-idotmatrix-library):
+//   16 Byte Kopf | 14 Byte Text-Metadaten | je Zeichen 4 Trennbytes + Bitmap
+//   Kopf: [0..1] Gesamtlaenge LE, [2]=3, [5..8] Nutzlaenge LE (32 bit),
+//         [9..12] CRC32 der Nutzdaten LE, [15]=0x0C
+//   Metadaten: [0..1] Zeichenzahl LE, [2]=0, [3]=1, [4] Textmodus,
+//              [5] Tempo, [6] Farbmodus, [7..9] RGB, [10] Hintergrundmodus,
+//              [11..13] Hintergrund-RGB
+//   Bitmap je Zeichen: Trennbyte 0x02 (8x16-Zelle) bzw. 0x05 (16x32-Zelle),
+//              danach 0xFF 0xFF 0xFF und die Pixel zeilenweise, Bit 0 = links.
+
+#include <cstdint>
+#include <deque>
+#include <string>
+#include <vector>
+
+#include <esp_gattc_api.h>
+
+#include "esphome/components/ble_client/ble_client.h"
+#include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
+#include "esphome/components/light/light_output.h"
+#include "esphome/components/light/light_state.h"
+#include "esphome/components/number/number.h"
+#include "esphome/components/switch/switch.h"
+#include "esphome/components/text/text.h"
+#include "esphome/core/component.h"
+#include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
+#include "esphome/core/log.h"
+
+namespace esphome {
+namespace idotmatrix_ble {
+
+static const char *const TAG = "idotmatrix_ble";
+
+class IDotMatrixBLE : public Component, public ble_client::BLEClientNode, public light::LightOutput {
+ public:
+  void setup() override {}
+  void loop() override;
+  void dump_config() override;
+
+  // BLE
+  void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if,
+                           esp_ble_gattc_cb_param_t *param) override;
+
+  // Vorgaben aus __init__.py
+  void set_text_cell(uint8_t cell) { this->text_cell_ = cell; }
+  void set_text_speed(uint8_t speed) { this->speed_ = speed; }
+  void set_text_mode(uint8_t mode) { this->mode_ = mode; }
+  void set_text_color_mode(uint8_t mode) { this->color_mode_ = mode; }
+
+  // Befehle, auch direkt aus Lambdas aufrufbar
+  void set_text(const std::string &text);
+  void set_text_speed_value(float speed);
+  void set_text_mode_value(float mode);
+  void set_text_color_mode_value(float mode);
+  void set_brightness(float percent);
+  void set_screen(bool on);
+  void set_color(uint8_t r, uint8_t g, uint8_t b);
+  void refresh() { this->set_text(this->text_); }
+
+  // light
+  light::LightTraits get_traits() override;
+  void write_state(light::LightState *state) override;
+
+  bool is_connected() const { return this->connected_; }
+  const std::string &text() const { return this->text_; }
+
+ protected:
+  static std::vector<uint8_t> command_(uint8_t opcode, uint8_t subcommand, const std::vector<uint8_t> &payload = {});
+  std::vector<uint8_t> build_text_packet_(const std::string &text) const;
+  static std::string sanitize_(const std::string &in);
+  static void scale_row_8_to_16_(uint8_t row, uint8_t *out);
+  const uint8_t *glyph_(char c) const;
+  void enqueue_raw_(const std::vector<uint8_t> &data);
+  void send_command_(const std::vector<uint8_t> &data);
+
+  uint16_t handle_{0};
+  bool connected_{false};
+  bool write_no_response_{true};
+  uint16_t mtu_{23};
+  uint32_t last_write_{0};
+  uint32_t connected_at_{0};
+  bool resend_{false};
+  std::deque<std::vector<uint8_t>> queue_;
+
+  std::string text_{};
+  uint8_t text_cell_{16};  // 16 = 8x16-Zelle, 32 = 16x32-Zelle
+  uint8_t mode_{1};        // 0 fest .. 8 filling; 1 = Laufschrift
+  uint8_t speed_{80};      // 0..100
+  uint8_t color_mode_{0};  // 0 weiss, 1 RGB, 2..5 Regenbogen-Varianten
+  uint8_t r_{255};
+  uint8_t g_{255};
+  uint8_t b_{255};
+  uint8_t brightness_{100};
+  bool screen_{true};
+
+  esp32_ble_tracker::ESPBTUUID service_uuid_{esp32_ble_tracker::ESPBTUUID::from_raw("0000fa00-0000-1000-8000-00805f9b34fb")};
+  esp32_ble_tracker::ESPBTUUID write_uuid_{esp32_ble_tracker::ESPBTUUID::from_raw("0000fa02-0000-1000-8000-00805f9b34fb")};
+  esp32_ble_tracker::ESPBTUUID notify_uuid_{esp32_ble_tracker::ESPBTUUID::from_raw("0000fa03-0000-1000-8000-00805f9b34fb")};
+};
+
+// Text-Entitaet: Wert = der Text, der laufen soll
+class ShowText : public text::Text, public Parented<IDotMatrixBLE> {
+ public:
+  void control(const std::string &value) override {
+    this->publish_state(value);
+    if (this->parent_ != nullptr)
+      this->parent_->set_text(value);
+  }
+};
+
+class BrightnessNumber : public number::Number, public Parented<IDotMatrixBLE> {
+ public:
+  BrightnessNumber() = default;
+
+ protected:
+  void control(float value) override {
+    if (this->parent_ != nullptr)
+      this->parent_->set_brightness(value);
+    this->publish_state(value);
+  }
+};
+
+class TextSpeedNumber : public number::Number, public Parented<IDotMatrixBLE> {
+ public:
+  TextSpeedNumber() = default;
+
+ protected:
+  void control(float value) override {
+    if (this->parent_ != nullptr)
+      this->parent_->set_text_speed_value(value);
+    this->publish_state(value);
+  }
+};
+
+class TextModeNumber : public number::Number, public Parented<IDotMatrixBLE> {
+ public:
+  TextModeNumber() = default;
+
+ protected:
+  void control(float value) override {
+    if (this->parent_ != nullptr)
+      this->parent_->set_text_mode_value(value);
+    this->publish_state(value);
+  }
+};
+
+class TextColorModeNumber : public number::Number, public Parented<IDotMatrixBLE> {
+ public:
+  TextColorModeNumber() = default;
+
+ protected:
+  void control(float value) override {
+    if (this->parent_ != nullptr)
+      this->parent_->set_text_color_mode_value(value);
+    this->publish_state(value);
+  }
+};
+
+class ScreenSwitch : public switch_::Switch, public Parented<IDotMatrixBLE> {
+ public:
+  ScreenSwitch() = default;
+
+ protected:
+  void write_state(bool state) override {
+    if (this->parent_ != nullptr)
+      this->parent_->set_screen(state);
+    this->publish_state(state);
+  }
+};
+
+}  // namespace idotmatrix_ble
+}  // namespace esphome
