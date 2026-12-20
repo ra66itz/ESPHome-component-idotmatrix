@@ -125,7 +125,7 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   ESPPreferenceObject mac_pref_;
   MacAddressText *mac_text_{nullptr};
 
-  esp32_ble_tracker::ESPBTUUID service_uuid_{esp32_ble_tracker::ESPBTUUID::from_raw("0000fa00-0000-1000-8000-00805f9b34fb")};
+  esp32_ble_tracker::ESPBTUUID service_uuid_{esp32_ble_tracker::ESPBTUUID::from_raw("000000fa-0000-1000-8000-00805f9b34fb")};
   esp32_ble_tracker::ESPBTUUID write_uuid_{esp32_ble_tracker::ESPBTUUID::from_raw("0000fa02-0000-1000-8000-00805f9b34fb")};
   esp32_ble_tracker::ESPBTUUID notify_uuid_{esp32_ble_tracker::ESPBTUUID::from_raw("0000fa03-0000-1000-8000-00805f9b34fb")};
 };
