@@ -97,7 +97,9 @@ console shown in the dialog, and flash the per-panel firmware (see below).
   prebuilt `firmware.factory.bin` and manifest live under `docs/finder/` and are served by GitHub Pages.
 - Because `ble_client` requires the panel's MAC at build time, one firmware binary fits exactly one panel.
   The page therefore hosts a ready-to-click installer per panel once the address is known; the generic
-  builder binaries stay in `docs/finder/` only.
+  builder binaries stay in `docs/finder/` only. Per-panel builds use `idotmatrix-panel.yaml`:
+  `esphome -s panel_mac "AA:BB:CC:DD:EE:FF" compile idotmatrix-panel.yaml` — no `secrets.yaml`, Wi-Fi via
+  Improv, all entities incl. text/number/switch/light available in the device web UI afterwards.
 
 ### Option B: ESPHome Device Builder (desktop app)
 

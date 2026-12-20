@@ -1,0 +1,89 @@
+# Betriebs-Firmware für genau ein iDotMatrix-Panel – gedacht für den
+# Web-Installer (docs/index.html): WLAN kommt per Improv über USB, das Panel
+# über die BLE-Adresse als Substitution:
+#
+#   esphome -s panel_mac "AA:BB:CC:DD:EE:FF" compile idotmatrix-panel.yaml
+#
+# Keine secrets.yaml nötig. Board: M5Stack AtomS3 (ESP32-S3, 8 MB Flash).
+substitutions:
+  name: idotmatrix-panel
+  friendly_name: iDotMatrix Panel
+  panel_mac: "AA:BB:CC:DD:EE:FF"  # Platzhalter – beim Bauen überschreiben
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  project:
+    name: "tilllt.idotmatrix-panel"
+    version: "1.0.0"
+
+esp32:
+  variant: esp32s3
+  board: m5stack-atoms3
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+  hardware_uart: USB_SERIAL_JTAG
+
+wifi:
+  ap:
+    ssid: "iDotMatrix Panel"
+    password: "idotmatrix"
+
+captive_portal:
+
+web_server:
+  port: 80
+
+improv_serial:
+
+external_components:
+  - source: github://tilllt/ESPHome-component-idotmatrix@main
+    refresh: 1d
+    components: [idotmatrix]
+
+esp32_ble_tracker:
+
+ble_client:
+  id: ble_client_id
+  mac_address: ${panel_mac}
+
+idotmatrix:
+  id: idm
+  ble_client_id: ble_client_id
+  text_cell: 16        # 16 = kompakte 8x16-Zelle, 32 = große 16x32-Zelle
+  text_speed: 70
+  text_mode: 1         # 1 = Laufschrift
+  text_color_mode: 1   # 1 = feste Farbe aus dem Licht
+
+light:
+  - platform: idotmatrix
+    id: idm_light
+    name: "Farbe"
+    restore_mode: ALWAYS_ON
+
+number:
+  - platform: idotmatrix
+    brightness:
+      name: "Helligkeit"
+    text_speed:
+      name: "Tempo"
+    text_mode:
+      name: "Textmodus"
+    text_color_mode:
+      name: "Farbmodus"
+
+switch:
+  - platform: idotmatrix
+    screen:
+      name: "Bildschirm"
+      restore_mode: ALWAYS_ON
+
+text:
+  - platform: idotmatrix
+    id: idm_text
+    name: "Text"
+    max_length: 64
