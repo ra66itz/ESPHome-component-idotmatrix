@@ -34,15 +34,26 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
 
 namespace esphome {
 namespace idotmatrix {
 
 static const char *const TAG = "idotmatrix";
 
+class IDotMatrix;
+
+// Text-Entitaet fuer die BLE-Adresse des Panels (z. B. AA:BB:CC:DD:EE:FF).
+// Wird zur Laufzeit ausgewertet, in den Preferences gespeichert und an den
+// ble_client weitergereicht – dadurch passt eine Firmware fuer alle Panels.
+class MacAddressText : public text::Text, public Parented<IDotMatrix> {
+ public:
+  void control(const std::string &value) override;
+};
+
 class IDotMatrix : public Component, public ble_client::BLEClientNode, public light::LightOutput {
  public:
-  void setup() override {}
+  void setup() override;
   void loop() override;
   void dump_config() override;
 
@@ -66,6 +77,11 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   void set_color(uint8_t r, uint8_t g, uint8_t b);
   void refresh() { this->set_text(this->text_); }
 
+  // Panel-Adresse zur Laufzeit (leer/00:..00 = noch nicht gesetzt)
+  void set_panel_mac(const std::string &mac);
+  uint64_t panel_mac() const { return this->panel_mac_; }
+  void set_mac_text(MacAddressText *t) { this->mac_text_ = t; }
+
   // light
   light::LightTraits get_traits() override;
   void write_state(light::LightState *state) override;
@@ -81,6 +97,8 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   const uint8_t *glyph_(char c) const;
   void enqueue_raw_(const std::vector<uint8_t> &data);
   void send_command_(const std::vector<uint8_t> &data);
+  static bool parse_mac_(const std::string &in, uint64_t *out);
+  static std::string format_mac_(uint64_t mac);
 
   uint16_t handle_{0};
   bool connected_{false};
@@ -101,6 +119,11 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   uint8_t b_{255};
   uint8_t brightness_{100};
   bool screen_{true};
+
+  uint64_t panel_mac_{0};
+  bool mac_synced_{false};
+  ESPPreferenceObject mac_pref_;
+  MacAddressText *mac_text_{nullptr};
 
   esp32_ble_tracker::ESPBTUUID service_uuid_{esp32_ble_tracker::ESPBTUUID::from_raw("0000fa00-0000-1000-8000-00805f9b34fb")};
   esp32_ble_tracker::ESPBTUUID write_uuid_{esp32_ble_tracker::ESPBTUUID::from_raw("0000fa02-0000-1000-8000-00805f9b34fb")};
@@ -176,6 +199,11 @@ class ScreenSwitch : public switch_::Switch, public Parented<IDotMatrix> {
     this->publish_state(state);
   }
 };
+
+inline void MacAddressText::control(const std::string &value) {
+  if (this->parent_ != nullptr)
+    this->parent_->set_panel_mac(value);
+}
 
 }  // namespace idotmatrix
 }  // namespace esphome

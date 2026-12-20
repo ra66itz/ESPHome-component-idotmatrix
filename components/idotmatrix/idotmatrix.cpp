@@ -15,6 +15,88 @@ namespace idotmatrix {
 // Komponente
 // ---------------------------------------------------------------------------
 
+
+void IDotMatrix::setup() {
+  // Panel-Adresse: YAML-Wert (mac_address beim ble_client) gewinnt, sonst der
+  // zuletzt im Web-UI eingetragene Wert aus den Preferences.
+  this->mac_pref_ = global_preferences->make_preference<uint64_t>(fnv1_hash("idotmatrix_panel_mac"));
+  uint64_t stored = 0;
+  const bool have_stored = this->mac_pref_.load(&stored) && stored != 0;
+  const uint64_t configured = this->parent_ != nullptr ? this->parent_->get_address() : 0;
+  if (configured != 0 && stored != configured) {
+    this->mac_pref_.save(&configured);
+    this->mac_pref_.sync();
+  }
+  const uint64_t chosen = configured != 0 ? configured : (have_stored ? stored : 0);
+  if (chosen != 0) {
+    this->panel_mac_ = chosen;
+    if (configured == 0 && this->parent_ != nullptr)
+      this->parent_->set_address(chosen);
+    ESP_LOGI(TAG, "Panel-Adresse: %s", format_mac_(chosen).c_str());
+  } else {
+    ESP_LOGW(TAG, "noch keine Panel-Adresse gesetzt – im Web-UI unter 'Panel-Adresse' AA:BB:CC:DD:EE:FF eintragen");
+  }
+}
+
+bool IDotMatrix::parse_mac_(const std::string &in, uint64_t *out) {
+  uint64_t value = 0;
+  int digits = 0;
+  for (char ch : in) {
+    if (ch >= '0' && ch <= '9') {
+      value = (value << 4) | static_cast<uint64_t>(ch - '0');
+      digits++;
+    } else if (ch >= 'a' && ch <= 'f') {
+      value = (value << 4) | static_cast<uint64_t>(ch - 'a' + 10);
+      digits++;
+    } else if (ch >= 'A' && ch <= 'F') {
+      value = (value << 4) | static_cast<uint64_t>(ch - 'A' + 10);
+      digits++;
+    } else if (ch == ':' || ch == '-' || ch == ' ' || ch == '.') {
+      continue;
+    } else {
+      return false;
+    }
+    if (digits > 12)
+      return false;
+  }
+  if (digits != 12)
+    return false;
+  *out = value;
+  return true;
+}
+
+std::string IDotMatrix::format_mac_(uint64_t mac) {
+  char buf[18];
+  snprintf(buf, sizeof(buf), "%02X:%02X:%02X:%02X:%02X:%02X", static_cast<unsigned>((mac >> 40) & 0xFF),
+           static_cast<unsigned>((mac >> 32) & 0xFF), static_cast<unsigned>((mac >> 24) & 0xFF),
+           static_cast<unsigned>((mac >> 16) & 0xFF), static_cast<unsigned>((mac >> 8) & 0xFF),
+           static_cast<unsigned>(mac & 0xFF));
+  return std::string(buf);
+}
+
+void IDotMatrix::set_panel_mac(const std::string &mac) {
+  uint64_t value = 0;
+  if (!parse_mac_(mac, &value) || value == 0) {
+    ESP_LOGW(TAG, "Panel-Adresse unbrauchbar: '%s' (erwartet AA:BB:CC:DD:EE:FF)", mac.c_str());
+    if (this->mac_text_ != nullptr)
+      this->mac_text_->publish_state(this->panel_mac_ != 0 ? format_mac_(this->panel_mac_) : "");
+    return;
+  }
+  if (this->mac_text_ != nullptr)
+    this->mac_text_->publish_state(format_mac_(value));
+  if (value == this->panel_mac_)
+    return;
+  this->panel_mac_ = value;
+  this->mac_pref_.save(&value);
+  this->mac_pref_.sync();
+  if (this->parent_ != nullptr) {
+    this->parent_->disconnect();
+    this->parent_->set_address(value);
+  }
+  ESP_LOGI(TAG, "Panel-Adresse gesetzt: %s – verbinde neu", format_mac_(value).c_str());
+  this->mac_synced_ = true;
+}
+
 void IDotMatrix::dump_config() {
   ESP_LOGCONFIG(TAG, "iDotMatrix BLE:");
   ESP_LOGCONFIG(TAG, "  Textzelle: %ux%u", this->text_cell_ >= 32 ? 16 : 8, this->text_cell_ >= 32 ? 32 : 16);
@@ -127,6 +209,12 @@ void IDotMatrix::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t g
 // ---------------------------------------------------------------------------
 
 void IDotMatrix::loop() {
+  // Erst nach dem Setup ist die Text-Entitaet sicher registriert: gespeicherte
+  // Adresse einmal ans Web-UI melden.
+  if (!this->mac_synced_ && this->mac_text_ != nullptr && this->panel_mac_ != 0) {
+    this->mac_text_->publish_state(format_mac_(this->panel_mac_));
+    this->mac_synced_ = true;
+  }
   if (!this->connected_ || this->handle_ == 0)
     return;
 

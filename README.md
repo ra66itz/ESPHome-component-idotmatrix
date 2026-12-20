@@ -57,6 +57,7 @@ Font: the 8x16 glyph bitmaps in `components/idotmatrix/font8x16.h` are derived f
 | Entity | Key | What it does |
 | --- | --- | --- |
 | `text` | (`platform: idotmatrix`) | Text to show; writing it uploads the text to the panel |
+| `text` | `kind: panel_address` | BLE address of the panel (`AA:BB:CC:DD:EE:FF`); set at runtime, stored in flash, connection re-established immediately |
 | `number` | `brightness` | Display brightness, 5–100 |
 | `number` | `text_speed` | Scroll speed, 0–100 |
 | `number` | `text_mode` | 0 fixed, 1 marquee, 2 reversed marquee, 3 vertical rising, 4 vertical lowering, 5 blinking, 6 fading, 7 tetris, 8 filling |
@@ -72,7 +73,17 @@ Component options (`idotmatrix:`):
 
 Beyond the entities, lambdas can call the component directly, e.g.
 `id(idm).set_text("HALLO");`, `id(idm).set_screen(false);`,
-`id(idm).set_brightness(40);`, `id(idm).set_color(255, 0, 0);`.
+`id(idm).set_brightness(40);`, `id(idm).set_color(255, 0, 0);`,
+`id(idm).set_panel_mac("AA:BB:CC:DD:EE:FF");`.
+
+### Panel address at runtime
+
+`ble_client` normally needs the panel's MAC at build time. This component can take it at runtime
+instead: add a second text entity with `kind: panel_address` (see `idotmatrix-panel.yaml`). The
+component validates the input, stores it in the ESP32's preferences (`idotmatrix_panel_mac`), hands
+it to its `ble_client` (`set_address()`), and reconnects — so **one firmware binary works for every
+panel**. A `mac_address` given in the `ble_client:` block of the YAML still wins and is migrated into
+the preferences; leave it at `00:00:00:00:00:00` to configure the address from the web UI.
 
 ### How the text message looks on the wire
 
@@ -87,19 +98,22 @@ write-without-response when the characteristic offers it (otherwise write-with-r
 
 ### Option A: Web installer in the browser (no toolchain)
 
-Open **<https://tilllt.github.io/ESPHome-component-idotmatrix/>** in Chrome or Edge and follow the three
-steps on the page: flash the finder firmware over USB, read the panel's BLE address from the serial log
-console shown in the dialog, and flash the per-panel firmware (see below).
+Open **<https://tilllt.github.io/ESPHome-component-idotmatrix/>** in Chrome or Edge and follow the
+steps on the page: flash the finder firmware over USB, read the panel's BLE address from the serial
+log console shown in the dialog, flash the operating firmware, enter Wi-Fi in the Improv prompt and
+type the address into the device's **Panel-Adresse** field. No compilation happens on the user's
+machine.
 
-- `idotmatrix-finder.yaml` in this repo is the source of the finder firmware: ESP32-S3 / M5Stack AtomS3,
-  logs on the native USB port (`USB_SERIAL_JTAG`), Wi-Fi provisioned over USB via `improv_serial`
-  (Improv Serial, ESP Web Tools prompts for SSID/password), BLE scan showing every unique address once. Its
-  prebuilt `firmware.factory.bin` and manifest live under `docs/finder/` and are served by GitHub Pages.
-- Because `ble_client` requires the panel's MAC at build time, one firmware binary fits exactly one panel.
-  The page therefore hosts a ready-to-click installer per panel once the address is known; the generic
-  builder binaries stay in `docs/finder/` only. Per-panel builds use `idotmatrix-panel.yaml`:
-  `esphome -s panel_mac "AA:BB:CC:DD:EE:FF" compile idotmatrix-panel.yaml` — no `secrets.yaml`, Wi-Fi via
-  Improv, all entities incl. text/number/switch/light available in the device web UI afterwards.
+- `idotmatrix-finder.yaml` is the finder firmware: ESP32-S3 / M5Stack AtomS3, logs on the native USB
+  port (`USB_SERIAL_JTAG`), Wi-Fi provisioned over USB via `improv_serial`, BLE scan listing every
+  unique address once.
+- `idotmatrix-panel.yaml` is the operating firmware: same board, Improv Wi-Fi, no `secrets.yaml`,
+  all entities (text, panel address, number, switch, light) in the device web UI. Its
+  `ble_client:` address is a zero placeholder; the real address comes from the `Panel-Adresse` text
+  entity at runtime.
+- Both binaries are built by GitHub Actions ([`.github/workflows/pages.yml`](.github/workflows/pages.yml))
+  on every push to `main` and deployed to GitHub Pages together with `docs/` — the repository does
+  not contain compiled binaries, only manifests (`docs/finder/`, `docs/panel/`).
 
 ### Option B: ESPHome Device Builder (desktop app)
 

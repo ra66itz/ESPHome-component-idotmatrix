@@ -1,14 +1,15 @@
-# Betriebs-Firmware für genau ein iDotMatrix-Panel – gedacht für den
-# Web-Installer (docs/index.html): WLAN kommt per Improv über USB, das Panel
-# über die BLE-Adresse als Substitution:
-#
-#   esphome -s panel_mac "AA:BB:CC:DD:EE:FF" compile idotmatrix-panel.yaml
+# Betriebs-Firmware für ein iDotMatrix-Panel – gedacht für den Web-Installer
+# (docs/index.html): WLAN kommt per Improv über USB, die BLE-Adresse des Panels
+# wird zur Laufzeit im Web-UI des Geräts eingetragen (Text-Entität
+# "Panel-Adresse") und bleibt im Flash gespeichert. Eine Firmware passt damit
+# für jedes Panel. Wer mag, kann die Adresse auch fest in mac_address schreiben.
 #
 # Keine secrets.yaml nötig. Board: M5Stack AtomS3 (ESP32-S3, 8 MB Flash).
 substitutions:
   name: idotmatrix-panel
   friendly_name: iDotMatrix Panel
-  panel_mac: "AA:BB:CC:DD:EE:FF"  # Platzhalter – beim Bauen überschreiben
+  # Quelle des Bausteins; CI überschreibt das mit dem lokalen Pfad
+  ext_source: github://tilllt/ESPHome-component-idotmatrix@main
 
 esphome:
   name: ${name}
@@ -41,7 +42,7 @@ web_server:
 improv_serial:
 
 external_components:
-  - source: github://tilllt/ESPHome-component-idotmatrix@main
+  - source: ${ext_source}
     refresh: 1d
     components: [idotmatrix]
 
@@ -49,7 +50,7 @@ esp32_ble_tracker:
 
 ble_client:
   id: ble_client_id
-  mac_address: ${panel_mac}
+  mac_address: "00:00:00:00:00:00"  # leer: kommt aus dem Web-UI (Panel-Adresse)
 
 idotmatrix:
   id: idm
@@ -87,3 +88,7 @@ text:
     id: idm_text
     name: "Text"
     max_length: 64
+  - platform: idotmatrix
+    kind: panel_address
+    id: idm_panel_address
+    name: "Panel-Adresse"

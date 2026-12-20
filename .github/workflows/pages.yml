@@ -1,0 +1,64 @@
+name: Firmware bauen und Seite veroeffentlichen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: ESPHome installieren
+        run: pip install "esphome==2026.12.1"
+
+      - name: ESPHome-Cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/esphome
+          key: esphome-${{ runner.os }}-2026.12.1-${{ hashFiles('idotmatrix-finder.yaml', 'idotmatrix-panel.yaml', 'components/idotmatrix/**') }}
+          restore-keys: |
+            esphome-${{ runner.os }}-2026.12.1-
+
+      - name: Finder-Firmware bauen
+        run: esphome compile idotmatrix-finder.yaml
+
+      - name: Panel-Firmware bauen (Baustein aus dem Arbeitsverzeichnis)
+        run: esphome -s ext_source "$PWD/components" compile idotmatrix-panel.yaml
+
+      - name: Seite mit fertigen Binaries zusammenstellen
+        run: |
+          mkdir -p _site/finder _site/panel
+          cp -r docs/. _site/
+          cp .esphome/build/idotmatrix-finder/build/firmware.factory.bin _site/finder/
+          cp .esphome/build/idotmatrix-panel/build/firmware.factory.bin _site/panel/
+          ls -l _site/finder _site/panel
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  veroeffentlichen:
+    needs: bauen
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

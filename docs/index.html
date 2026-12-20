@@ -53,7 +53,7 @@
     margin-right: 8px;
     vertical-align: 2px;
   }
-  ul { margin: 8px 0 0 18px; padding: 0; }
+  ul, ol { margin: 8px 0 0 18px; padding: 0; }
   li { margin: 4px 0; }
   code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 0.94em; }
   pre {
@@ -96,7 +96,8 @@
 <header>
   <div class="innen">
     <h1>iDotMatrix Web-Installer</h1>
-    <p>Firmware für den ESP32 direkt aus dem Browser flashen – kein ESPHome, kein Git, kein Terminal.</p>
+    <p>Firmware für den ESP32 direkt aus dem Browser flashen – kein ESPHome, kein Git, kein Terminal.
+      Die Firmware wird vorab von GitHub Actions gebaut, hier liegt nur der fertige Klick-Knopf.</p>
   </div>
 </header>
 
@@ -111,9 +112,9 @@
   </div>
 
   <div class="karte">
-    <h2><span class="nummer">1</span>Finder-Firmware installieren</h2>
+    <h2><span class="nummer">1</span>Finder-Firmware installieren <span style="font-weight:400;font-size:15px;color:#59636e">(nur, wenn die Panel-Adresse noch unbekannt ist)</span></h2>
     <p>Die Finder-Firmware sucht Geräte in der Nähe und schreibt ihre Bluetooth-Adresse ins Log.
-      Es steckt sonst nichts drin – kein WLAN nötig, keine Einstellungen.</p>
+      Es steckt sonst nichts drin – WLAN ist für diesen Schritt nicht nötig.</p>
 
     <esp-web-install-button manifest="finder/manifest.json">
       <span slot="activate">
@@ -129,8 +130,7 @@
       <li>Im Dialog <strong>Connect</strong> klicken und die serielle Schnittstelle wählen
         (heißt meist <em>USB JTAG/serial debug unit</em> oder <em>USB-Serial</em>).</li>
       <li>Die Firmware wird geschrieben, danach startet der ESP32 neu.</li>
-      <li>Fragt der Dialog nach dem WLAN (Improv): <strong>2,4-GHz-Netz</strong> wählen und Passwort eingeben –
-        dann ist das Gerät später auch im Netz erreichbar. Das WLAN ist für diesen Schritt aber nicht nötig.</li>
+      <li>Fragt der Dialog nach dem WLAN (Improv): <strong>2,4-GHz-Netz</strong> wählen und Passwort eingeben.</li>
     </ul>
   </div>
 
@@ -152,15 +152,36 @@
   </div>
 
   <div class="karte">
-    <h2><span class="nummer">3</span>Betriebs-Firmware</h2>
-    <p>Die Betriebs-Firmware redet direkt mit dem Panel. Dabei steckt die Bluetooth-Adresse fest in der Firmware,
-      weil jede Anzeige genau ein Panel bespielt. Deshalb gibt es hier pro Panel einen eigenen Knopf:</p>
+    <h2><span class="nummer">3</span>Betriebs-Firmware installieren</h2>
+    <p>Eine Firmware für alle Panels: die Bluetooth-Adresse wird nach dem Flashen in der Web-Oberfläche des Geräts
+      eingetragen und bleibt dort gespeichert. Es muss nichts pro Panel gebaut werden.</p>
+
+    <esp-web-install-button manifest="panel/manifest.json">
+      <span slot="activate">
+        <button style="padding:12px 26px;font-size:16px;font-weight:600;border:0;border-radius:999px;background:#2ea043;color:#fff;cursor:pointer;">
+          Betriebs-Firmware installieren
+        </button>
+      </span>
+      <span slot="unsupported">Dein Browser kann keine Geräte flashen. Bitte Chrome oder Edge nehmen.</span>
+      <span slot="not-allowed">Diese Seite muss über HTTPS geladen sein (ist sie hier automatisch).</span>
+    </esp-web-install-button>
+
     <ol>
-      <li>Adresse aus Schritt&nbsp;2 weitergeben (an den Bastel-Hermes, der baute die Firmware mit der Adresse).</li>
-      <li>Der fertige Knopf erscheint hier – klicken, flashen, WLAN im Dialog eintragen, fertig.</li>
+      <li><strong>Connect</strong> → serielle Schnittstelle wählen → Firmware wird geschrieben.</li>
+      <li><strong>WLAN im Dialog angeben</strong> (Improv, 2,4 GHz). Das braucht die Betriebs-Firmware, damit du
+        ihre Web-Oberfläche öffnen kannst.</li>
+      <li>Nach dem Neustart im Dialog auf <strong>Visit device</strong> klicken (oder
+        <code>http://idotmatrix-panel-xxxx.local</code> im Browser öffnen, notfalls die IP aus dem Log nehmen).</li>
+      <li>In der Web-Oberfläche das Feld <strong>Panel-Adresse</strong> öffnen, die Adresse aus Schritt&nbsp;2
+        eintippen (<code>AA:BB:CC:DD:EE:FF</code>) und bestätigen. Im Log des Dialogs steht danach
+        <code>Panel-Adresse gesetzt … – verbinde neu</code> und kurz darauf
+        <code>verbunden: handle=…, MTU=…</code>.</li>
+      <li>Testen: Feld <strong>Text</strong> öffnen, <code>HALLO</code> eingeben – das Panel sollte den Text laufen
+        lassen. Mit <em>Farbe</em>, <em>Helligkeit</em>, <em>Tempo</em>, <em>Textmodus</em> lässt sich weiter spielen;
+        <em>Bildschirm</em> schaltet das Panel aus und an.</li>
     </ol>
-    <p>Wer selbst baut: die YAML-Beispiele im <a href="https://github.com/tilllt/ESPHome-component-idotmatrix">Repo</a>
-      (<code>idotmatrix-ESP32-S3.yaml</code>) beschreiben dieselbe Firmware inklusive ESPHome Device Builder/CLI-Weg.</p>
+    <div class="hinweis"><strong>Was du sehen musst:</strong> das Panel zeigt <code>HALLO</code> als Lauftext.
+      Die Adresse musst du nur einmal eintragen – sie überlebt Neustart und Firmware-Update.</div>
   </div>
 
   <div class="karte">
@@ -190,6 +211,26 @@
       <p>Jede Adresse wird einmal geloggt; neue Zeilen kommen nur von neuen Geräten. Panel aus-/einschalten erzeugt
         wieder eine Zeile.</p>
     </details>
+    <details>
+      <summary>Nach dem Eintragen der Panel-Adresse bleibt das Panel schwarz</summary>
+      <p>Zuerst ins Log schauen: steht dort <code>Panel-Adresse gesetzt</code>, aber nie <code>verbunden: handle=…</code>,
+        stimmt die Adresse nicht oder das Panel ist noch mit der iDotMatrix-App verbunden. App schließen, Panel kurz
+        aus- und einschalten, eine Minute warten – das Panel wirbt nicht ständig. Falsche Adresse fällt nicht als
+        Fehlermeldung auf, der Atom versucht es dann einfach immer wieder.</p>
+    </details>
+    <details>
+      <summary>Panel-Adresse vergessen oder Tippfehler</summary>
+      <p>Einfach im Feld <em>Panel-Adresse</em> neu eintragen – die alte Verbindung wird getrennt und die neue
+        Adresse sofort übernommen. Ungültige Eingaben werden verworfen und im Feld korrigiert angezeigt.</p>
+    </details>
+  </div>
+
+  <div class="karte">
+    <h2>Selbst bauen</h2>
+    <p>Die Firmware entsteht aus <code>idotmatrix-finder.yaml</code> und <code>idotmatrix-panel.yaml</code> im
+      <a href="https://github.com/tilllt/ESPHome-component-idotmatrix">Repo</a>. Jeder Push auf <code>main</code>
+      lässt GitHub Actions beide neu bauen und veröffentlicht sie auf dieser Seite; für eigene Geräte reichen die
+      YAML-Dateien mit ESPHome Device Builder oder CLI.</p>
   </div>
 </main>
 
