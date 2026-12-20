@@ -1,5 +1,5 @@
 # iDotMatrix-Panel (32x32) an einem ESP32-S3 - Beispiel für den neuen Baustein
-# idotmatrix_ble. Board hier: M5Stack AtomS3 (8 MB Flash, kein PSRAM).
+# idotmatrix. Board hier: M5Stack AtomS3 (8 MB Flash, kein PSRAM).
 #
 # secrets.yaml braucht: wifi_ssid, wifi_password, hotspot_password,
 #   idotmatrix_mac, esphome_api_key (32 Byte base64), esphome_ota_password
@@ -41,9 +41,9 @@ web_server:
   port: 80
 
 external_components:
-  - source: github://tilllt/ESPHome-component-iPixel-ble@main
+  - source: github://tilllt/ESPHome-component-idotmatrix@main
     refresh: 1d
-    components: [idotmatrix_ble]
+    components: [idotmatrix]
 
 esp32_ble_tracker:
 
@@ -51,7 +51,7 @@ ble_client:
   id: ble_client_id
   mac_address: !secret idotmatrix_mac
 
-idotmatrix_ble:
+idotmatrix:
   id: idm
   ble_client_id: ble_client_id
   text_cell: 16        # 16 = kompakte 8x16-Zelle, 32 = große 16x32-Zelle
@@ -60,13 +60,13 @@ idotmatrix_ble:
   text_color_mode: 1   # 1 = feste Farbe aus dem Licht, 2..5 Regenbogen, 0 weiß
 
 light:
-  - platform: idotmatrix_ble
+  - platform: idotmatrix
     id: idm_light
     name: "Farbe"
     restore_mode: ALWAYS_ON
 
 number:
-  - platform: idotmatrix_ble
+  - platform: idotmatrix
     brightness:
       name: "Helligkeit"
     text_speed:
@@ -77,13 +77,13 @@ number:
       name: "Farbmodus"
 
 switch:
-  - platform: idotmatrix_ble
+  - platform: idotmatrix
     screen:
       name: "Bildschirm"
       restore_mode: ALWAYS_ON
 
 text:
-  - platform: idotmatrix_ble
+  - platform: idotmatrix
     id: idm_text
     name: "Text"
     max_length: 64

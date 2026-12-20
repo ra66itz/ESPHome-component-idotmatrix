@@ -1,195 +1,166 @@
-![Made for ESPHome](https://raw.githubusercontent.com/DonKracho/ESPHome-configurations/refs/heads/main/made-for-esphome-black-on-white.svg)
+# ESPHome component for iDotMatrix LED matrices
 
-## EESPHome Integration for a LED Pixel Board
+An [ESPHome](https://esphome.io) external component that drives **iDotMatrix** BLE LED matrix
+panels (the boards controlled by the *iDotMatrix* app, BLE name starting with `IDM-`) — 16x16,
+32x32 and 64x64 displays — from an ESP32 without the vendor app and without cloud.
 
-<img src="docs/LEDPixelBoard.jpg" alt="LED Pixel Board" width="600">
+The ESP32 connects to the panel over Bluetooth Low Energy and uploads scrolling text with a
+colour, a text mode (marquee, blinking, fading, …) and a speed. No modification of the
+display is needed; the display keeps doing the scrolling itself.
 
-This repository contains an ESPHome external component that provides control of a Bluetooth‐enabled iPixel display. It is non intrusive, means no modification of the display is required. It just emulates the known iPixel Color App commands. At least ESPHome version 2025.11.0 is required.
+- Component name: `idotmatrix` (`components/idotmatrix`)
+- Repository: `tilllt/ESPHome-component-idotmatrix`
+- Minimum ESPHome version: 2026.12.0 (tested with 2026.12.1, ESP-IDF framework)
+- License: CC-BY-NC-SA 4.0 (see `LICENSE-CC-BY-NC-SA-4.0.md`)
 
----
+## Provenance
 
-## Fork: iDotMatrix support (`idotmatrix_ble`)
+This project started as a **fork of
+[DonKracho/ESPHome-component-iPixel-ble](https://github.com/DonKracho/ESPHome-component-iPixel-ble)**
+(CC-BY-NC-SA 4.0). DonKracho's component emulates the *iPixel Color* app for iPixel boards;
+iDotMatrix panels share the same GATT transport (service `0x00FA`, write characteristic
+`0xFA02`, notify characteristic `0xFA03`) but speak a different command protocol. This fork
+therefore replaces the iPixel protocol implementation with an iDotMatrix one and keeps:
 
-This fork ([tilllt/ESPHome-component-iPixel-ble](https://github.com/tilllt/ESPHome-component-iPixel-ble)) adds a
-second, independent component, `components/idotmatrix_ble`, for **iDotMatrix** panels — the boards controlled by
-the iDotMatrix app (BLE device name starts with `IDM-`, 16x16 / 32x32 / 64x64).
+- the BLE connection skeleton (`BLEClientNode`, service/characteristic lookup, notify
+  registration) and the ESPHome entity layout (number / switch / light platforms),
+- the MIT-licensed CRC32 library by [Erriez](https://github.com/Erriez/ErriezCRC32)
+  (`ErriezCRC32.c` / `.h`),
+- the repo layout and the idea of driving a BLE LED matrix straight from ESPHome.
 
-iDotMatrix uses the same GATT service and characteristics as the iPixel boards (service 0x00FA, write 0xFA02,
-notify 0xFA03) but a completely different command protocol. It is therefore a separate component rather than a
-mode switch inside `ipixel_ble`; the original `ipixel_ble` component is untouched.
+The iPixel component itself (`ipixel_ble`), its example configurations and its documentation
+were removed in this fork; they remain available in the upstream repository and in this
+repository's git history (commits before "Add idotmatrix component").
 
-**Status:** compiles for ESP32-S3 / M5Stack AtomS3 with ESPHome 2026.12.1 (RAM 39 %, Flash 31 %). The commands are
-implemented from the public protocol documentation ([8none1/idotmatrix](https://github.com/8none1/idotmatrix),
-[markusressel/idotmatrix-api-client](https://github.com/markusressel/idotmatrix-api-client),
-[Wolphwood/js-idotmatrix-library](https://github.com/Wolphwood/js-idotmatrix-library)). **Tested on real hardware: not yet** — see "Testing" below.
+**Written with AI:** the `idotmatrix` component, its protocol implementation, the font table
+and this README were written by **Hermes Agent (Nous Research)** in a human-directed session.
+DonKracho's code was not modified, only used as a structural starting point. The protocol
+knowledge comes from the public reverse-engineering work credited below — no vendor app was
+decompiled for this project.
 
-What is implemented:
+## Protocol sources
 
-- **Text** (`text:` entity): scrolling text; per-character 8x16 bitmaps (option `text_cell: 16`, compact cell) or
-  16x32 (`text_cell: 32`, glyph scaled 2x), 16-byte message header + 14-byte text metadata + CRC32 as in the
-  protocol docs. Font: 8x16 ASCII 0x20..0x7E derived from the public-domain [font8x8](https://github.com/dhepper/font8x8).
-- **Text modes** (`text_mode:` number 0–8): 0 fixed, 1 marquee, 2 reversed marquee, 3 vertical rising,
-  4 vertical lowering, 5 blinking, 6 fading, 7 tetris, 8 filling.
-- **Text colour modes** (`text_color_mode:` number 0–5): 0 white, 1 fixed RGB colour (taken from the light
-  entity), 2–5 gradient / rainbow modes.
-- **Speed** (`text_speed:` number 0–100).
-- **Brightness** (`brightness:` number 5–100, also driven by the light entity's brightness).
-- **Screen on/off** (`screen:` switch).
-- Reconnect handling: after a connection is (re)established the screen state, brightness and the last text are
-  sent again. Chunks are paced 20 ms apart like the vendor app; MTU is taken from the negotiated value.
+The message formats implemented here follow the public protocol documentation:
 
-Not implemented (yet): images, GIF upload, clocks, effects, graffiti drawing, countdown, scoreboard, alarm.
+- [8none1/idotmatrix](https://github.com/8none1/idotmatrix) — first packet notes (screen on/off,
+  text header, CRC32, text modes, colour modes)
+- [markusressel/idotmatrix-api-client](https://github.com/markusressel/idotmatrix-api-client) —
+  Python reference implementation (`modules/text.py`, `modules/common.py`, `protocol.py`)
+- [Wolphwood/js-idotmatrix-library](https://github.com/Wolphwood/js-idotmatrix-library) —
+  JS reference and BLE architecture (service 0x00FA, write 0xFA02, notify 0xFA03)
 
-Example configuration: [`idotmatrix-ESP32-S3.yaml`](idotmatrix-ESP32-S3.yaml) (M5Stack AtomS3, 8 MB flash, no PSRAM).
-Required `secrets.yaml` keys: `wifi_ssid`, `wifi_password`, `hotspot_password`, `idotmatrix_mac`,
-`esphome_api_key` (32 bytes base64), `esphome_ota_password`.
+Font: the 8x16 glyph bitmaps in `components/idotmatrix/font8x16.h` are derived from
+[dhepper/font8x8](https://github.com/dhepper/font8x8) (public domain) by doubling each row.
 
-Testing:
+## Features
 
-1. Find the panel's BLE address: scan for a device named `IDM-…` (e.g. with a small `esp32_ble_tracker` config or
-   any BLE scanner app). The vendor app does not show the MAC.
-2. Put it in `secrets.yaml` as `idotmatrix_mac` and flash the example.
-3. Open the device's web server, open the "Text" entity and enter something — the panel should scroll the text.
-   Log lines to expect: `idotmatrix_ble: verbunden: handle=…, ohne Antwort=…, MTU=…` and
-   `idotmatrix_ble: Text anzeigen (12 Zeichen): '…'`.
+| Entity | Key | What it does |
+| --- | --- | --- |
+| `text` | (`platform: idotmatrix`) | Text to show; writing it uploads the text to the panel |
+| `number` | `brightness` | Display brightness, 5–100 |
+| `number` | `text_speed` | Scroll speed, 0–100 |
+| `number` | `text_mode` | 0 fixed, 1 marquee, 2 reversed marquee, 3 vertical rising, 4 vertical lowering, 5 blinking, 6 fading, 7 tetris, 8 filling |
+| `number` | `text_color_mode` | 0 white, 1 fixed RGB colour (from the light entity), 2–5 rainbow/gradient modes |
+| `switch` | `screen` | Screen on / off |
+| `light` | (`platform: idotmatrix`) | RGB text colour and display brightness (as a light: on/off, colour, brightness) |
 
-## Update 2026/08/12
-Thank you for providing PRs. Fixed compiling errors and sdt::time automatically fixed the 1 h dst offset.  
-There are still warings about the update_interval, but 'never' was intended and is allowed according the documentation to minimize the ble traffic.
- 
-## Update 2026/03/03
-Verified the 64x20 iPixed LED Stripe to be supported. Updated HomeAssistant automation and script [examples](./docs/README.md). Fixed a program list error, where a gif immage loaded is larger than 12 KB.
+Component options (`idotmatrix:`):
 
-## Update 2025/24/12
-cleaned up logging, updated [iPixel command documentation](./docs/IPIXEL_COMMANDS_DEMYSTIFIED.md). Added rhythm light effects for testing and verifying the documentation. Have a nice XMAS.
+- `text_cell: 16` (default) — compact 8x16 pixel character cell; `32` — 16x32 cell (glyphs
+  scaled 2x, bigger letters, roughly 3x the BLE traffic per character)
+- `text_speed`, `text_mode`, `text_color_mode` — initial values for the numbers above
 
-## Update 2025/22/12
-**Breaking Change:** With implementing http requests the ESP32-C3 module runs out of resources. The C3 support has stopped now. If you still want to use the C3 refer to the ESP32-C3 tag.  
-Now it is possible to load online gif files. The native gif support of the device is used. I tested animated gif files up to a size of 500KB. Be aware, that 'large' files may take in minute range to load. Gif animations up to size of 32KB will load in a reasonable time. The native GIF and PNG support of the display has the disadvantage, that the image dimensions have to match the display size. 
+Beyond the entities, lambdas can call the component directly, e.g.
+`id(idm).set_text("HALLO");`, `id(idm).set_screen(false);`,
+`id(idm).set_brightness(40);`, `id(idm).set_color(255, 0, 0);`.
 
-## Update 2025/17/12
-code cleanup and support of Program List feature.
+### How the text message looks on the wire
 
-## Update 2025/10/12
-Using an ESP32-S3-N16R8 module now online PNG, JPG and BMP files can be loaded and displayed. Just switch to te Load Image effect and copy the URL of an online image into the data text field. The images get resized to 32x32. Due to the limited resources even of an ESP32-S3 it is recommended to use small images only. This will keep loading times short and prevents the module from running out of memory or crashing in worst case.
+16-byte header (total length, payload length, CRC32 of the payload, `0x0C` footer) followed by
+14 bytes of metadata (character count, text mode, speed, colour mode, RGB, background mode and
+colour) and, per character, the separator `02 FF FF FF` (8x16 cell) or `05 FF FF FF` (16x32
+cell) plus the row-major bitmap (bit 0 = leftmost pixel). Chunks are written 20 ms apart like
+the vendor app; the chunk size follows the negotiated MTU, and writes use
+write-without-response when the characteristic offers it (otherwise write-with-response).
 
-## Table of Contents
+## Installation
 
-- [Disclaimer](#disclaimer)
-- [Part One: Why?](#part-one-why)
-  - [How Can It Be Remotely Controlled?](#how-can-it-be-remotely-controlled)
-  - [Is there a one for all solution?](#is-there-a-one-for-all-solution)
-- [Part Two: Hasn’t This Been Done Already?](#part-two-hasnt-this-been-done-already)
-- [Part Three: Inventory](#part-three-inventory)
-    - [What is working](#what-is-working)
-    - [What was going wrong?](#what-was-going-wrong)
-    - [Knowing the problem is half of its solution](#knowing-the-problem-is-half-of-its-solution)
-- [Part Four: External Component Implementation](#part-four-external-component-implementation)
-  - [What Has Been Done?](#what-has-been-done)
-  - [Key Insights](#key-insights)
-  - [Framework Selection](#framework-selection)
-- [Part Five: Future Work / ToDo](#part-five-future-work--todo)
+### Option A: ESPHome Device Builder (desktop app)
 
+1. Copy `idotmatrix-ESP32-S3.yaml` into the ESPHome configuration directory
+   (`C:\Users\<name>\esphome\` on Windows, you can rename it).
+2. Create `secrets.yaml` next to it:
 
-## **Disclaimer**
-This is work in progress. Because everytrhing is working what I wanted to use, I will not spend a lot of time for this repository anymore. Feel free to contribute or fork.
+   ```yaml
+   wifi_ssid: "MeinNetz"
+   wifi_password: "geheim"
+   hotspot_password: "mindestens8zeichen"   # free choice, fallback AP password
+   idotmatrix_mac: "AA:BB:CC:DD:EE:FF"      # BLE address of the panel, see below
+   esphome_api_key: "…"                     # 32 bytes base64: openssl rand -base64 32
+   esphome_ota_password: "…"                # free choice
+   ```
 
-## Part One: Why?
-I purchased a 32x32 LED Pixel Board fom Action in Germany. I wanted to integrate it in HomeAssistant via ESPHome.
+3. Open the device in the dashboard and install it via USB. Requirements: ESPHome 2026.12.0+
+   (the desktop app fetches current releases itself), Git for Windows installed (the external
+   component is loaded from GitHub).
+4. After flashing, the device serves a small web UI at `http://<device-name>.local` (and in
+   ESPHome Device Builder) where you can type text, change speed/mode/colour and switch the
+   screen off.
 
-### How Can It Be Remotely Controlled?
-The display is controlled by the iPixel Color App via bluetooth
+### Option B: ESPHome CLI
+
+```bash
+pip install esphome          # >= 2026.12.0
+esphome run idotmatrix-ESP32-S3.yaml
 ```
-+--------------+                   #-----------------+
-| iPixel Color |        BLE        |      32x32      |
-|      APP     | < ------------ >  | LED Pixel Board |
-+--------------+                   +-----------------+
+
+### Finding the BLE address of the panel
+
+The iDotMatrix app does not show the panel's MAC address. Scan for it: the panel advertises
+with a name starting with `IDM-`, e.g. `AA:BB:CC:DD:EE:FF IDM-xxxx`. Any BLE scanner app
+(nRF Connect on Android), a Windows BLE tool, or a minimal ESPHome config with
+`esp32_ble_tracker` and an `on_ble_advertise` lambda will do; make sure the vendor app is
+closed while scanning and the panel is awake, since only one BLE central can talk to the panel
+at a time.
+
+### Example config
+
+[`idotmatrix-ESP32-S3.yaml`](idotmatrix-ESP32-S3.yaml) builds for an M5Stack AtomS3 (ESP32-S3,
+8 MB flash, no PSRAM; ESPHome 2026.12.1: RAM 39 %, flash 31 %). It includes Wi-Fi with fallback
+access point, web server, OTA, API encryption and all entities above; Wi-Fi, OTA and device
+name can be adapted as usual.
+
+## Status and limitations
+
+Compiled and validated with ESPHome 2026.12.1 (esp-idf), but **not yet verified on physical
+hardware** by the author — the first test on a real panel is still open. If the panel stays
+black, check the log lines
+
+```
+idotmatrix: verbunden: handle=…, ohne Antwort=…, MTU=…
+idotmatrix: Text anzeigen (5 Zeichen): 'HALLO'
 ```
 
-### Is there a one for all solution?
-Definitely the App only. The App is quite complex providing several image databases and a drawing interface that will not fit into a cheap micro controller.
+Not implemented: image/GIF upload, clocks, effects, countdown, scoreboard, alarm, password
+setup, screen flip. The panel must not be connected to the iDotMatrix app while ESPHome talks
+to it. Known good companion hardware: ESP32-S3 with 8 MB flash or more (the component needs no
+PSRAM). The ESP-IDF framework is required; the Arduino framework is not supported.
 
-## Part Two: Hasn’t This Been Done Already?
+## Contributing
 
-Many have requested to control these devices, but none of the available solutions did solve my specific needs:
-- My main usage of the display will be a nerdy clock visualization provided by the display firmware itself.
-- Synchronizing the time without having to use the app.
-- Enabled to intergrate with HomeAssistant / ESPhome.
-- My HomeAssistant instance runs on PC hardware not in BLE range of the display. 
-- Send a text message from HomeAssistant automations.
-- The existing approaches did not show text and images on my specific 32x32 device.
-- Cheap (using an ESP32-C3 Super Lite module about 3$).
-- So far my Python knowledge is limited. I wanted to use my C++ skills.
-- Get rid of any Arduino framework stuff, because in 2026 ESPHome will support the esp-idf only.
+Issues and pull requests are welcome — especially hardware test reports from other panel sizes
+(16x16, 64x64) and firmware versions. Upstream improvements may also be proposed to
+[DonKracho](https://github.com/DonKracho/ESPHome-component-iPixel-ble) as a pull request.
 
-Fortunately some smart people already investigated into this type of display controlled with the IPixel Color App
-and figured out most of the BLE protocol required.
+## Credits
 
-**My credits go to:**
-
-- **[lucagoc/pypixelcolor](https://github.com/lucagoc/pypixelcolor)**  
-  A Python command line solution, without HA integration.
-  
-- **[lucagoc/iPixel-ESPHome](https://github.com/lucagoc/iPixel-ESPHome)**  
-  An ESPHome integration in progress using lambda functions supporting a few commands right now.
-  
-- **[ToBiDi0410/iPixel-ESP32](https://github.com/ToBiDi0410/iPixel-ESP32)**  
-  An ESP32 S3 Port using a REST API supporting all stuff known right now.
-  Unfortunately some comands did fail with my display.
-
-- **[cagcoach/ha-ipixel-color](https://github.com/cagcoach/ha-ipixel-color)**  
-  A direct HACS HomesAistant approach and extensive command documentation (I'll give it a try too).
-
-- **[Erriez/ErriezCRC32](https://github.com/Erriez/ErriezCRC32)**  
-  A small and efficient CRC32 checksum calculator. Right now it is restricted for arduino use only, but there are no dependencies to the arduino framework. For convenience I copied the two source code files directly into the component/ipixel-ble folder.
-
-- **[spacerace/romfont](https://github.com/spacerace/romfont)**  
-  The MORSEKP800_8x16 font is used for caracter bitmap rendering. I just made te german 'ß' taller. Even in 8x16 size this font is readable well from distance. 
-
-- **[warehog/esphome-diesel-heater-ble](https://github.com/warehog/esphome-diesel-heater-ble)**  
-  I'm not that familar creating complex ESPHome components.  
-  For my opinion tis is a great and clean project to be used as skeleton for my external component.
-
-## Part Three: Inventory
-
-### What is working
-All commands sending a few bytes only, like led on/off set pixel, setting and selecting clock are working.
-
-### What was going wrong?
-The display did not show any text and images with the existing repositories.
-
-### Knowing the problem is half of its solution
-I did some BLE sniffig and figured out that the 32x32 display does support monospaced 16x8, 16x16 and 32x16 font matrixes only. Therefore sending text chars is different from the existing implementations. (This has been fixed meanwhile)
-
-## Part Four: External Component Implementation
-### What Has Been Done?
-- I had to figure out a way to get color values and text and image data accesible in the component. 
-- Selecting a set of useful parameters, sensors and buttons required to control the iPixel device. 
-- Ensure extensibility: The component is designed to support other versions of the display too.
-
-### Key Insights
-One major discovery is that no single protocol exists for communicating with all BLE-enabled iPixel displays. Most existing documentation and repositories did focus on one. But at least other do exist the iPixel Color app is aware of only by evaluating firmware versions and display size. It requires people who own these devices, especially the none working, to do some debugging.
-
-### Framework Selection
-The BLE stack occupies a significant amount of flash memory. Combined with several sensors, buttons, and other components, this quickly exceeds the 4MB flash capacity (2MB App, 2MB OTA) of an ESP32-C3 Super Lite module. I found that the ESP-IDF framework produces a smaller binary compared to the Arduino framework. Announced for 2026 ESPHome will support the ESP-IDF only! Therefore it is strongly recommended to use it right now. (The major difference is using the ESP_LOGx macros instead of Arduino-Sprintf and std::strings instead of Arduino-String)
-
-## Part Five: Future Work / ToDo
-
-- **Known issues:**  
-  - The code is tested with display size 32x32, 64x20 and 96x16. The size is captued from the device. If the size recognition fails the width and height parameters can be set in ipixel_ESP-xyz.yaml display section.
-  - Switching off and on the light does set the effect to None. I found no elegant way to propagate the last running effect to the light component. This is a kown issue of ESPHome since years and for some reasons it did never get fixed.
-  - 16x16 and 16x32 font bitmaps are generated by stupid doubling bits and rows with no smoothing. It was just an easy way to get it to work.
-  - With the 96x16 display the first 2 pixels of a loaded frame are garbage.
-  - The dimensions of GIF images loaded using the native GIF support have to match the display dimensions exactly. 
-  
-- **PNG and GIF support requires an ESP32-S3 with PSRAM**  
-  Unsing the OTA partition the ESP32 C3 Lite the compiled code is already eating about 88% of its flash size. Reaching 90% causes instability for unknown reasons. I do not want to skip the OTA functionality! It loads a new firmware much faster than via the serial port. To use online image support an ESP32-S3-N16R8 is recommended (you can get them from ali for about 4€/piece). Please refer to the according yaml example.
-
-- **GIF animations for the extreme landspape formats**  
-  GIF animations for the 64x20 and 96x16 displays are hard to find. Would be nice to get them fron the iPixel Color app.
-
-- **BLE scan for devices to be able to select a display**
-  This will be usefull if there is more than one display in range.  
-
-## Example of usage - HomeAssistant notifies about garbage collection dates
-[![watch the video](https://img.youtube.com/vi/Ii7i_Xsk9Vw/0.jpg)](https://youtu.be/Ii7i_Xsk9Vw)
+- [DonKracho](https://github.com/DonKracho) — original ESPHome iPixel BLE component this fork
+  is derived from (structure, BLE connection code, entity patterns)
+- [8none1](https://github.com/8none1/idotmatrix),
+  [markusressel](https://github.com/markusressel/idotmatrix-api-client),
+  [Wolphwood](https://github.com/Wolphwood/js-idotmatrix-library) — protocol reverse
+  engineering and documentation
+- [Erriez](https://github.com/Erriez/ErriezCRC32) — CRC32 library (MIT)
+- [dhepper](https://github.com/dhepper/font8x8) — 8x8 ASCII font (public domain)
+- ESPHome and its `ble_client` component
+- AI assistance: Hermes Agent (Nous Research) — component and README

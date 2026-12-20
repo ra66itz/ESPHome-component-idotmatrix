@@ -1,5 +1,4 @@
 .backup/
 .esphome/
-components/ipixel_ble/__pycache__
+__pycache__/
 secrets.yaml
-ipixel-ble-local.yaml
