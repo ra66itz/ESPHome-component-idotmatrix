@@ -76,6 +76,10 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   .effekt:hover { border-color: #afb8c1; }
   .effekt.aktiv { background: var(--gruen); border-color: var(--gruen-dunkel); color: #fff; font-weight: 600; }
   .effekt.gesperrt { opacity: 0.35; cursor: not-allowed; }
+  .mehr { margin: 6px 0 14px; border: 1px solid var(--linie); border-radius: 8px; padding: 10px 12px; background: #f6f8fa; }
+  .mehr summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+  .mehr[open] summary { margin-bottom: 10px; }
+  .mehr .feld { margin-bottom: 10px; }
   .versteckt { display: none; }
   .feld { margin-bottom: 14px; }
   .feld label.titel { display: block; font-size: 13px; color: var(--grau); margin-bottom: 4px; }
@@ -266,6 +270,45 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
         </div>
       </div>
 
+      <details class="mehr">
+        <summary>Ger&auml;t &amp; klassischer Text</summary>
+        <div class="feld">
+          <label class="titel" for="font">Schriftart (nur klassisch)</label>
+          <select id="font">
+            <option value="0">Standard</option><option value="1">Fett</option><option value="2">Arcade</option>
+            <option value="3">Schmal</option><option value="4">Tiny5</option>
+          </select>
+        </div>
+        <div class="feld">
+          <label class="titel" for="size">Schriftgr&ouml;&szlig;e (nur klassisch)</label>
+          <select id="size">
+            <option value="0">Klein (8&times;16)</option><option value="1">Gro&szlig; (16&times;32)</option>
+          </select>
+        </div>
+        <div class="feld">
+          <label class="titel" for="cmode">Farbmodus (nur klassisch)</label>
+          <select id="cmode">
+            <option value="0">Wei&szlig;</option><option value="1">Eigene Farbe</option>
+            <option value="2">Regenbogen</option><option value="3">Regenbogen 2</option>
+            <option value="4">Regenbogen 3</option><option value="5">Regenbogen 4</option>
+          </select>
+        </div>
+        <div class="feld">
+          <label class="titel">Bildschirm</label>
+          <div class="zeile" style="margin-top:0">
+            <button id="screen" type="button">Bildschirm aus</button>
+          </div>
+        </div>
+        <div class="feld">
+          <label class="titel" for="mac">Panel-Adresse (BLE-MAC)</label>
+          <div class="zeile" style="margin-top:0">
+            <input id="mac" type="text" maxlength="17" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off"
+              style="flex:1 1 180px; font:inherit; font-size:15px; padding:8px 10px; border:1px solid var(--linie); border-radius:6px">
+            <button id="mac-senden" type="button">Speichern</button>
+          </div>
+        </div>
+      </details>
+
       <div class="zeile tools">
         <button id="text-zeigen" class="aktiv">Anzeigen</button>
       </div>
@@ -344,6 +387,11 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   const anzeigeSpeed = $("speed-anzeige");
   const schieberBright = $("bright");
   const anzeigeBright = $("bright-anzeige");
+  const selFont = $("font");
+  const selSize = $("size");
+  const selCmode = $("cmode");
+  const knopfScreen = $("screen");
+  const feldMac = $("mac");
 
   // ---------- gemeinsamer Zustand ----------
   let farbe = "#ffffff";
@@ -486,6 +534,31 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     fetch("/api/bright?b=" + v, { method: "POST" }).catch(() => {});
   });
   $("text-zeigen").onclick = () => sendeJetzt();
+
+  // ---------- Geraet & klassischer Text (Ersatz fuer die ESPHome-Seite) ----------
+  function stilSenden() {
+    fetch("/api/style?font=" + selFont.value + "&size=" + selSize.value, { method: "POST" })
+      .then((a) => { if (!a.ok) throw new Error("HTTP " + a.status); melden("Gesendet", "ok"); })
+      .catch((f) => melden("Nicht gesendet: " + f.message, "fehler"));
+  }
+  selFont.addEventListener("change", stilSenden);
+  selSize.addEventListener("change", stilSenden);
+  knopfScreen.addEventListener("click", () => {
+    const an = knopfScreen.dataset.an === "1" ? "0" : "1";
+    fetch("/api/screen?on=" + an, { method: "POST" })
+      .then((a) => { if (!a.ok) throw new Error("HTTP " + a.status); holeStatus(); })
+      .catch((f) => melden("Nicht gesendet: " + f.message, "fehler"));
+  });
+  $("mac-senden").addEventListener("click", () => {
+    const mac = feldMac.value.trim();
+    if (!/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(mac)) {
+      melden("Adresse muss wie AA:BB:CC:DD:EE:FF aussehen", "fehler");
+      return;
+    }
+    fetch("/api/panel?mac=" + encodeURIComponent(mac), { method: "POST" })
+      .then((a) => { if (!a.ok) throw new Error("HTTP " + a.status); melden("Adresse gespeichert", "ok"); })
+      .catch((f) => melden("Nicht gesendet: " + f.message, "fehler"));
+  });
 
   // ---------- Animation: Zeichnen ----------
   function zeichnePixel(f, alpha) {
@@ -823,7 +896,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
       if (!$("panel-text").classList.contains("versteckt")) {
         const antwort = await fetch("/api/text?t=" + encodeURIComponent(eingabe.value) +
           "&render=" + selRender.value + "&mode=" + selMode.value + "&speed=" + schieberSpeed.value +
-          "&r=" + r + "&g=" + g + "&b=" + b, { method: "POST" });
+          "&r=" + r + "&g=" + g + "&b=" + b + "&cmode=" + selCmode.value, { method: "POST" });
         if (!antwort.ok) throw new Error((await antwort.text()) || ("HTTP " + antwort.status));
         melden("Gesendet", "ok");
         holeStatus();
@@ -931,7 +1004,15 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
           schieberBright.value = String(Math.max(5, Math.min(100, +z.bright || 100)));
           anzeigeBright.textContent = schieberBright.value + " %";
         }
+        if (z.font !== undefined) selFont.value = String(+z.font);
+        if (z.size !== undefined) selSize.value = String(+z.size);
+        if (z.cmode !== undefined) selCmode.value = String(+z.cmode);
+        if (typeof z.mac === "string") feldMac.value = z.mac;
       }
+      const bildAn = z.screen !== "0";
+      knopfScreen.dataset.an = bildAn ? "1" : "0";
+      knopfScreen.textContent = bildAn ? "Bildschirm aus" : "Bildschirm an";
+      knopfScreen.classList.toggle("aktiv", bildAn);
     } catch (e) {
       punkt.classList.remove("ok");
       verbindung.textContent = "Ger\u00e4t nicht erreichbar";

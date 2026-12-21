@@ -1034,15 +1034,16 @@ static std::string pct_decode_(const std::string &in) {
 bool IDotMatrix::canHandle(AsyncWebServerRequest *request) const {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   const auto url = request->url_to(url_buf);
-  return url == "/mal" || url == "/app" || url == "/api/state" || url == "/api/text" || url == "/api/bright" ||
-         url == "/api/order" || url == "/mal/set" || url == "/mal/status" || url == "/mal/frame" || url == "/mal/anim";
+  return url == "/" || url == "/mal" || url == "/app" || url == "/api/state" || url == "/api/text" ||
+         url == "/api/bright" || url == "/api/order" || url == "/api/screen" || url == "/api/style" ||
+         url == "/api/panel" || url == "/mal/set" || url == "/mal/status" || url == "/mal/frame" || url == "/mal/anim";
 }
 
 void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   const auto url = request->url_to(url_buf);
 
-  if (url == "/mal" || url == "/app") {
+  if (url == "/" || url == "/mal" || url == "/app") {
     auto *resp = request->beginResponse(200, "text/html; charset=utf-8",
                                         reinterpret_cast<const uint8_t *>(MALMODUS_HTML), MALMODUS_HTML_SIZE);
     // Seite nicht zwischenspeichern: sonst zeigt der Browser nach einem Update
@@ -1052,15 +1053,19 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
     return;
   }
   if (url == "/api/state") {
-    char head[192];
+    char head[320];
+    const std::string mac = this->panel_mac_ != 0 ? format_mac_(this->panel_mac_) : std::string();
     snprintf(head, sizeof(head),
              "kind=idotmatrix\nw=32\nh=32\nconn=%u\nrender=%u\nmode=%u\nspeed=%u\nbright=%u\n"
-             "r=%u\ng=%u\nb=%u\nframes=%u\nfps=%u\nplay=%u\nidx=%u\neq=1\nfx=%u\nshow=%s\n",
+             "r=%u\ng=%u\nb=%u\nframes=%u\nfps=%u\nplay=%u\nidx=%u\neq=1\nfx=%u\n"
+             "font=%u\nsize=%u\ncmode=%u\nscreen=%u\nmac=%s\nshow=%s\n",
              this->connected_ ? 1u : 0u, static_cast<unsigned>(this->render_mode_), static_cast<unsigned>(this->mode_),
              static_cast<unsigned>(this->speed_), static_cast<unsigned>(this->brightness_), this->r_, this->g_, this->b_,
              static_cast<unsigned>(this->anim_count_), static_cast<unsigned>(this->anim_fps_),
              this->anim_playing_ ? 1u : 0u, static_cast<unsigned>(this->anim_index_),
-             static_cast<unsigned>(this->pixel_extra_), this->mal_active_ ? "anim" : "text");
+             static_cast<unsigned>(this->pixel_extra_), static_cast<unsigned>(this->font_),
+             this->text_cell_ >= 32 ? 1u : 0u, static_cast<unsigned>(this->color_mode_),
+             this->screen_ ? 1u : 0u, mac.c_str(), this->mal_active_ ? "anim" : "text");
     // Text als letzte Zeile und roh (set_text entfernt Zeilenumbrueche)
     std::string body = head;
     body += "text=";
@@ -1075,16 +1080,18 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
     const bool has_mode = request->hasArg("mode");
     const bool has_speed = request->hasArg("speed");
     const bool has_col = request->hasArg("r") && request->hasArg("g") && request->hasArg("b");
+    const bool has_cmode = request->hasArg("cmode");
     const long render = has_render ? strtol(request->arg("render").c_str(), nullptr, 10) : -1;
     long mode = has_mode ? strtol(request->arg("mode").c_str(), nullptr, 10) : -1;
     const long speed = has_speed ? strtol(request->arg("speed").c_str(), nullptr, 10) : -1;
+    const long cmode = has_cmode ? strtol(request->arg("cmode").c_str(), nullptr, 10) : -1;
     uint8_t r = 255, g = 255, b = 255;
     if (has_col) {
       r = static_cast<uint8_t>(strtol(request->arg("r").c_str(), nullptr, 10) & 0xFF);
       g = static_cast<uint8_t>(strtol(request->arg("g").c_str(), nullptr, 10) & 0xFF);
       b = static_cast<uint8_t>(strtol(request->arg("b").c_str(), nullptr, 10) & 0xFF);
     }
-    if (render > 1 || mode > 11 || speed > 100 || text.size() > 500) {
+    if (render > 1 || mode > 11 || speed > 100 || text.size() > 500 || (has_cmode && (cmode < 0 || cmode > 5))) {
       request->send(400, "text/plain", "Wert ungueltig");
       return;
     }
@@ -1094,12 +1101,16 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
       mode = 0;
     if (render == 1 && (mode == 7 || mode == 8))
       mode = 0;
-    this->defer([this, text, render, mode, speed, has_col, r, g, b]() {
+    this->defer([this, text, render, mode, speed, has_col, has_cmode, r, g, b, cmode]() {
       if (render >= 0)
         this->set_render_mode_index(static_cast<uint8_t>(render));
+      if (has_cmode)
+        this->set_text_color_mode_index(static_cast<uint8_t>(cmode));
       if (has_col) {
-        // Farbe aus der App soll in beiden Modi gelten -> Farbmodus "Eigene Farbe"
-        this->set_text_color_mode_index(1);
+        // Farbe aus der App soll in beiden Modi gelten -> Farbmodus "Eigene Farbe",
+        // ausser die App hat einen anderen Farbmodus mitgeschickt.
+        if (!has_cmode)
+          this->set_text_color_mode_index(1);
         this->set_color(r, g, b);
       }
       if (mode >= 0) {
@@ -1176,6 +1187,60 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
     const long v = strtol(request->arg("b").c_str(), nullptr, 10);
     const float pct = static_cast<float>(v < 5 ? 5 : (v > 100 ? 100 : v));
     this->defer([this, pct]() { this->set_brightness(pct); });
+    request->send(200, "text/plain", "ok");
+    return;
+  }
+  if (url == "/api/screen") {
+    if (!request->hasArg("on")) {
+      request->send(400, "text/plain", "on=0|1");
+      return;
+    }
+    const bool on = strtol(request->arg("on").c_str(), nullptr, 10) != 0;
+    this->defer([this, on]() { this->set_screen(on); });
+    request->send(200, "text/plain", "ok");
+    return;
+  }
+  if (url == "/api/style") {
+    // Schriftart, Schriftgroesse und Farbmodus des klassischen Textes
+    const bool has_font = request->hasArg("font");
+    const bool has_size = request->hasArg("size");
+    const bool has_cmode = request->hasArg("cmode");
+    const long font = has_font ? strtol(request->arg("font").c_str(), nullptr, 10) : -1;
+    const long size = has_size ? strtol(request->arg("size").c_str(), nullptr, 10) : -1;
+    const long cmode = has_cmode ? strtol(request->arg("cmode").c_str(), nullptr, 10) : -1;
+    if ((has_font && (font < 0 || font > 4)) || (has_size && (size < 0 || size > 1)) ||
+        (has_cmode && (cmode < 0 || cmode > 5))) {
+      request->send(400, "text/plain", "font 0-4, size 0-1, cmode 0-5");
+      return;
+    }
+    this->defer([this, font, size, cmode]() {
+      if (font >= 0)
+        this->set_font_index(static_cast<uint8_t>(font));
+      if (size >= 0)
+        this->set_text_size_index(static_cast<uint8_t>(size));
+      if (cmode >= 0)
+        this->set_text_color_mode_index(static_cast<uint8_t>(cmode));
+    });
+    request->send(200, "text/plain", "ok");
+    return;
+  }
+  if (url == "/api/panel") {
+    // Panel-Adresse (BLE-MAC) setzen: /api/panel?mac=AA:BB:CC:DD:EE:FF
+    const std::string mac = request->hasArg("mac") ? pct_decode_(request->arg("mac")) : std::string();
+    bool ok = mac.size() == 17;
+    for (size_t i = 0; ok && i < mac.size(); i++) {
+      const char c = mac[i];
+      if (i % 3 == 2) {
+        ok = c == ':';
+      } else {
+        ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      }
+    }
+    if (!ok) {
+      request->send(400, "text/plain", "mac=AA:BB:CC:DD:EE:FF");
+      return;
+    }
+    this->defer([this, mac]() { this->set_panel_mac(mac); });
     request->send(200, "text/plain", "ok");
     return;
   }

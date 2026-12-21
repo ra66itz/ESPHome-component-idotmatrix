@@ -148,10 +148,11 @@ Limits/notes: text colour is the current light colour (`Farbe`), the panel's `Fa
 is upper-case-only. A fixed text shows the first five lines (30 characters); Textmodus and Tempo
 animate or scroll it (see above).
 
-### Panel app: tabs Text and Malen (`/mal`, also `/app`)
+### Panel app: tabs Text and Malen (device root `/`, also `/mal` and `/app`)
 
-Open `http://idotmatrix-panel-xxxx.local/mal` (the device's own HTTP server, same port as the web
-UI). Two large tabs sit at the top: **Text** and **Malen**.
+Open `http://idotmatrix-panel-xxxx.local/` — the device's root URL serves this app now (the
+component's HTTP handler is registered before ESPHome's own web server and claims `/`). Two large
+tabs sit at the top: **Text** and **Malen**.
 
 - **Text** — text box, colour palette, `Anzeigemodus` (classic panel text or Pixel-Text 3×5),
   **`Schrifteffekt` as twelve visible buttons** (Feststehend, Laufschrift → links/rechts, Senkrecht
@@ -168,6 +169,14 @@ UI). Two large tabs sit at the top: **Text** and **Malen**.
   `Anzeigemodus` or picking `Klassisch` ends the drawing mode; picking a colour later repaints the
   drawing in that colour. Controls that need at least two frames (Abspielen, tempo, Geisterbilder)
   are disabled while only one frame exists.
+
+Under the Text tab a folded block **Gerät & klassischer Text** keeps what the ESPHome web page used
+to provide (the page at `/` is the app now; ESPHome's own dashboard is no longer reachable in the
+browser, its entities still answer on their REST/API endpoints): `Bildschirm` on/off
+(`POST /api/screen?on=0|1`), `Schriftart` and `Schriftgröße` for classic text
+(`POST /api/style?font=0…4&size=0|1`), `Farbmodus` (`cmode=0…5`, sent along with `/api/text`), and
+the panel's BLE address (`POST /api/panel?mac=AA:BB:CC:DD:EE:FF`, validated before it is applied).
+`GET /api/state` additionally reports `font`, `size`, `cmode`, `screen`, `mac`.
 
 The page is also a small animation editor for up to 16 frames of 32x32 (1-20 frames per second):
 
