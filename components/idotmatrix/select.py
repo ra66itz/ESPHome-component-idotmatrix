@@ -40,7 +40,7 @@ TEXT_COLOR_MODE_OPTIONS = [
 ]
 
 # Reihenfolge = Index in FONTS[] (components/idotmatrix/fonts.h)
-FONT_OPTIONS = ["Standard", "Fett", "Arcade", "Schmal"]
+FONT_OPTIONS = ["Standard", "Fett", "Arcade", "Schmal", "Tiny5"]
 TEXT_SIZE_OPTIONS = ["Klein (8x16)", "Groß (16x32)"]
 
 KEYS = {

@@ -59,6 +59,7 @@ by `tools/gen_fonts.py`:
   rows doubled
 - **Schmal** — Silkscreen (SIL Open Font License 1.1, `licenses/OFL-Silkscreen.txt`), 8x8 grid, rows
   doubled
+- **Tiny5** — Tiny5 (SIL Open Font License 1.1, `licenses/OFL-Tiny5.txt`), 8px raster, rows doubled
 
 ## Features
 
@@ -70,7 +71,7 @@ by `tools/gen_fonts.py`:
 | `number` | `text_speed` | Scroll speed, 0–100 |
 | `select` | `text_mode` | Named text motion/effect: Feststehend (fixed), Laufschrift (marquee), Rückwärts (reversed marquee), Senkrecht hoch (vertical rising), Senkrecht runter (vertical lowering), Blinken (blinking), Verblassen (fading), Tetris, Füllen (filling) — option index = protocol value 0–8 |
 | `select` | `text_color_mode` | Named colour mode: Weiß (white), Eigene Farbe (fixed RGB colour from the light entity), Regenbogen / Regenbogen 2–4 (gradient modes) — option index = protocol value 0–5 |
-| `select` | `font` | Bitmap font: Standard, Fett, Arcade, Schmal (see Fonts below); the text is re-sent immediately |
+| `select` | `font` | Bitmap font: Standard, Fett, Arcade, Schmal, Tiny5 (see Fonts below); the text is re-sent immediately |
 | `select` | `text_size` | Character cell: Klein (8x16) or Groß (16x32, glyphs scaled 2x, ~3x BLE traffic per character); re-sends the text |
 | `switch` | `screen` | Screen on / off |
 | `light` | (`platform: idotmatrix`) | RGB text colour and display brightness (as a light: on/off, colour, brightness) |

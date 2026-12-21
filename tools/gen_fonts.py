@@ -9,6 +9,8 @@ Quellen (alle freie Lizenzen, siehe licenses/):
     "Fett" ist daraus synthetisch verstaerkt (jede Zeile um ein Pixel nach rechts).
   * Arcade: Press Start 2P (SIL Open Font License 1.1), 8x8-Raster, Zeilen verdoppelt.
   * Schmal: Silkscreen (SIL Open Font License 1.1), 8x8-Raster, Zeilen verdoppelt.
+  * Tiny5: Tiny5 (SIL Open Font License 1.1, variable Font, Standardinstanz), 8px-Raster,
+    Zeilen verdoppelt.
 
 Aufruf:  python3 tools/gen_fonts.py            (laedt Quellen bei Bedarf nach .cache/fonts/)
 """
@@ -29,6 +31,7 @@ URLS = {
     "font8x8_basic.h": "https://raw.githubusercontent.com/dhepper/font8x8/master/font8x8_basic.h",
     "PressStart2P-Regular.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/pressstart2p/PressStart2P-Regular.ttf",
     "Silkscreen-Regular.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/silkscreen/Silkscreen-Regular.ttf",
+    "Tiny5.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/tiny5/Tiny5%5BBLED%2CJITT%2CROND%2Cwdth%2Cwght%5D.ttf",
 }
 
 FIRST, LAST = 0x20, 0x7E
@@ -74,22 +77,26 @@ def ttf_glyphs(name: str, size: int = 8) -> list[list[int]]:
     path = source(name)
     font = ImageFont.truetype(str(path), size)
 
-    # Gemeinsame Oberkante bestimmen, damit alle Glyphen auf einer Grundlinie sitzen
-    tops: list[int] = []
+    # Gemeinsame Grundlinie: alle Glyphen zusammen nach oben schieben. Wenn die
+    # Gesamthoehe 8 Zeilen uebersteigt (z. B. Silkscreen: Akzente/Unterlaengen),
+    # unten buendig ausrichten – dann fallen seltene Oberlaengen weg statt
+    # Unterstrich, Komma und Q-Schwanz.
+    boxes: list[tuple[int, int, int, int] | None] = []
     for code in range(FIRST, LAST + 1):
         im = Image.new("L", (24, 24), 0)
         ImageDraw.Draw(im).text((8, 8), chr(code), font=font, fill=255)
-        bbox = im.getbbox()
-        if bbox:
-            tops.append(bbox[1])
-    shift = min(tops)  # Pixel, um die nach oben geschoben wird
+        boxes.append(im.getbbox())
+    visible = [b for b in boxes if b]
+    min_top = min(b[1] for b in visible)
+    max_bottom = max(b[3] for b in visible)
+    shift = max(min_top, max_bottom - 8)
 
     glyphs: list[list[int]] = []
     clipped: list[str] = []
     for code in range(FIRST, LAST + 1):
         im = Image.new("L", (24, 24), 0)
         ImageDraw.Draw(im).text((8, 8), chr(code), font=font, fill=255)
-        bbox = im.getbbox()
+        bbox = boxes[code - FIRST]
         rows = [0] * 8
         if bbox:
             x0, y0, x1, y1 = bbox
@@ -139,6 +146,8 @@ def main() -> None:
          ttf_glyphs("PressStart2P-Regular.ttf")),
         ("FONT_CLEAN", "Schmal: Silkscreen (SIL OFL 1.1), 8x8-Raster, Zeilen verdoppelt",
          ttf_glyphs("Silkscreen-Regular.ttf")),
+        ("FONT_TINY", "Tiny5: Tiny5 (SIL OFL 1.1), 8px-Raster, Zeilen verdoppelt",
+         ttf_glyphs("Tiny5.ttf")),
     ]
     parts = [
         "// Automatisch erzeugt von tools/gen_fonts.py – nicht von Hand bearbeiten.",
