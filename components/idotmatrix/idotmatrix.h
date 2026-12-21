@@ -81,6 +81,9 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   void set_text_size_index(uint8_t index);
   void set_font_select(select::Select *s) { this->font_select_ = s; }
   void set_text_size_select(select::Select *s) { this->text_size_select_ = s; }
+  void set_render_mode_config(int mode) { this->render_mode_cfg_ = mode; }
+  void set_render_mode_index(uint8_t index);
+  void set_render_mode_select(select::Select *s) { this->render_mode_select_ = s; }
   void set_brightness(float percent);
   void set_screen(bool on);
   void set_color(uint8_t r, uint8_t g, uint8_t b);
@@ -109,6 +112,17 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   static bool parse_mac_(const std::string &in, uint64_t *out);
   static std::string format_mac_(uint64_t mac);
 
+  // Pixel-Text-Modus: 32x32-Bild auf dem ESP32, nur geaenderte Pixel senden
+  const uint8_t *pixel_glyph_(char c) const;
+  void pixel_render_(const std::string &text);
+  void pixel_queue_update_(const std::string &text);
+  void pixel_enter_();
+  void pixel_leave_();
+  void pixel_clear_enqueue_();
+  uint32_t pixel_diff_enqueue_();
+  size_t pixel_max_pixels_() const;
+  void pixel_enqueue_pixels_(uint8_t r, uint8_t g, uint8_t b, const std::vector<uint8_t> &coords);
+
   uint16_t handle_{0};
   bool connected_{false};
   bool write_no_response_{true};
@@ -128,6 +142,16 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   select::Select *text_color_mode_select_{nullptr};
   select::Select *font_select_{nullptr};
   select::Select *text_size_select_{nullptr};
+  uint8_t render_mode_{0};   // 0 = klassisch (Panel-Text), 1 = Pixel-Text (3x5, 32x32)
+  int render_mode_cfg_{-1};  // YAML-Vorgabe; -1 = gespeicherten Wert aus dem NVS nehmen
+  ESPPreferenceObject render_pref_;
+  select::Select *render_mode_select_{nullptr};
+  bool render_sel_synced_{false};
+  uint8_t frame_[32 * 32 * 3];   // Bildstand auf dem Panel
+  uint8_t target_[32 * 32 * 3];  // naechstes Bild
+  bool frame_valid_{false};
+  std::string pixel_wanted_;
+  bool pixel_wanted_valid_{false};
   bool mode_sel_synced_{false};
   bool color_sel_synced_{false};
   bool font_sel_synced_{false};
@@ -226,6 +250,18 @@ class TextSizeSelect : public select::Select, public Parented<IDotMatrix> {
   void control(size_t index) override {
     if (this->parent_ != nullptr)
       this->parent_->set_text_size_index(static_cast<uint8_t>(index));
+    this->publish_state(index);
+  }
+};
+
+class RenderModeSelect : public select::Select, public Parented<IDotMatrix> {
+ public:
+  RenderModeSelect() = default;
+
+ protected:
+  void control(size_t index) override {
+    if (this->parent_ != nullptr)
+      this->parent_->set_render_mode_index(static_cast<uint8_t>(index));
     this->publish_state(index);
   }
 };

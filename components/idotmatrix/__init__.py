@@ -12,6 +12,7 @@ CONF_TEXT_CELL = "text_cell"
 CONF_TEXT_SPEED = "text_speed"
 CONF_TEXT_MODE = "text_mode"
 CONF_TEXT_COLOR_MODE = "text_color_mode"
+CONF_RENDER_MODE = "render_mode"
 
 idotmatrix_ns = cg.esphome_ns.namespace("idotmatrix")
 IDotMatrix = idotmatrix_ns.class_(
@@ -27,6 +28,8 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_TEXT_SPEED, default=80): cv.int_range(0, 100),
             cv.Optional(CONF_TEXT_MODE, default=1): cv.int_range(0, 8),
             cv.Optional(CONF_TEXT_COLOR_MODE, default=0): cv.int_range(0, 5),
+            # -1 = im Web-UI gewaehlten Modus aus dem NVS nehmen; 0 klassisch, 1 Pixel-Text
+            cv.Optional(CONF_RENDER_MODE, default=-1): cv.int_range(-1, 1),
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -42,3 +45,4 @@ async def to_code(config):
     cg.add(var.set_text_speed(config[CONF_TEXT_SPEED]))
     cg.add(var.set_text_mode(config[CONF_TEXT_MODE]))
     cg.add(var.set_text_color_mode(config[CONF_TEXT_COLOR_MODE]))
+    cg.add(var.set_render_mode_config(config[CONF_RENDER_MODE]))

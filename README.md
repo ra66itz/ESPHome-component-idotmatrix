@@ -73,6 +73,7 @@ by `tools/gen_fonts.py`:
 | `select` | `text_color_mode` | Named colour mode: Weiß (white), Eigene Farbe (fixed RGB colour from the light entity), Regenbogen / Regenbogen 2–4 (gradient modes) — option index = protocol value 0–5 |
 | `select` | `font` | Bitmap font: Standard, Fett, Arcade, Schmal, Tiny5 (see Fonts below); the text is re-sent immediately |
 | `select` | `text_size` | Character cell: Klein (8x16) or Groß (16x32, glyphs scaled 2x, ~3x BLE traffic per character); re-sends the text |
+| `select` | `render_mode` | Anzeigemodus: Klassisch (Panel-Text, 4 characters per line) or Pixel-Text (ESP32-rendered 3x5 font, 6×5 = 30 characters, differential pixel updates — see Pixel-Text mode below) |
 | `switch` | `screen` | Screen on / off |
 | `light` | (`platform: idotmatrix`) | RGB text colour and display brightness (as a light: on/off, colour, brightness) |
 
@@ -105,6 +106,34 @@ colour) and, per character, the separator `02 FF FF FF` (8x16 cell) or `05 FF FF
 cell) plus the row-major bitmap (bit 0 = leftmost pixel). Chunks are written 20 ms apart like
 the vendor app; the chunk size follows the negotiated MTU, and writes use
 write-without-response when the characteristic offers it (otherwise write-with-response).
+
+### Pixel-Text mode (more text on the 32x32 panel)
+
+The panel's own text renderer advances 8 pixels per character, so a 32x32 screen shows only four
+characters per line. The optional **Pixel-Text** render mode (`Anzeigemodus` select, YAML:
+`render_mode: 1`; `-1` keeps the last web-UI choice in flash) turns this around: the ESP32 keeps its
+own 32x32 framebuffer and draws the text with an embedded 3x5 pixel font (`pixel3x5.h`, own work,
+ASCII 0x20–0x7E, lowercase mapped to uppercase). Words wrap at six characters per line, five lines
+(30 characters) fit on screen, short texts are centred. The text stays static — no marquee; the
+panel just shows the pixels the ESP32 sends.
+
+Updates are differential: `frame_` holds what the panel is showing, `target_` the newly rendered
+text, and only pixels whose colour actually changed are transmitted:
+
+- enter drawing mode `05 00 04 01 01`, leave `05 00 04 01 00` (command `04 01`; both are documented
+  and verified in [idotmatrix-api-client's DEVICE-PROTOCOL.md](https://github.com/markusressel/idotmatrix-api-client/blob/main/docs/DEVICE-PROTOCOL.md))
+- pixel command `<len> 05 01 00 <r> <g> <b> <x> <y> …` — one command carries up to 255 coordinates
+  of a single colour; the component packs as many coordinates per command as fit into one BLE write
+  (253 pixels at MTU 517), so a single write is ≤ 513 bytes and no long write is needed
+- on entering pixel mode the screen is cleared once (1024 black pixels, five commands); after that
+  a text change costs roughly the changed pixels only — e.g. a short event line is one command of a
+  few hundred bytes — and if the new text equals the old one, nothing is sent
+- text and colour changes are queued behind in-flight writes instead of discarding the queue, and
+  after a reconnect the mode is re-entered, the screen cleared and the current text redrawn
+
+Limits/notes: text colour is the current light colour (`Farbe`), the panel's `Farbmodus`,
+`Schriftart`, `Schriftgröße`, `Textmodus` and `Tempo` settings do not apply in this mode; the font
+is upper-case-only; texts longer than 30 characters are clipped after five lines (no scrolling).
 
 ## Installation
 

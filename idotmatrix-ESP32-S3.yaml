@@ -82,6 +82,8 @@ select:
       name: "Schriftart"
     text_size:
       name: "Schriftgröße"
+    render_mode:
+      name: "Anzeigemodus"
 
 switch:
   - platform: idotmatrix

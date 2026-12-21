@@ -7,6 +7,7 @@
 
 #include "ErriezCRC32.h"
 #include "fonts.h"
+#include "pixel3x5.h"
 
 namespace esphome {
 namespace idotmatrix {
@@ -36,6 +37,20 @@ void IDotMatrix::setup() {
   } else {
     ESP_LOGW(TAG, "noch keine Panel-Adresse gesetzt – im Web-UI unter 'Panel-Adresse' AA:BB:CC:DD:EE:FF eintragen");
   }
+
+  // Anzeigemodus (klassisch / Pixel-Text): YAML-Vorgabe gewinnt, sonst der
+  // zuletzt im Web-UI gewaehlte Wert aus den Preferences.
+  this->render_pref_ = global_preferences->make_preference<uint8_t>(fnv1_hash("idotmatrix_render_mode"));
+  uint8_t rm = 0;
+  if (this->render_mode_cfg_ >= 0) {
+    rm = static_cast<uint8_t>(this->render_mode_cfg_);
+    this->render_pref_.save(&rm);
+    this->render_pref_.sync();
+  } else if (!this->render_pref_.load(&rm)) {
+    rm = 0;
+  }
+  this->render_mode_ = rm <= 1 ? rm : 0;
+  ESP_LOGI(TAG, "Anzeigemodus: %s", this->render_mode_ == 1 ? "Pixel-Text (3x5, 32x32)" : "Klassisch (Panel-Text)");
 }
 
 bool IDotMatrix::parse_mac_(const std::string &in, uint64_t *out) {
@@ -101,6 +116,7 @@ void IDotMatrix::dump_config() {
   ESP_LOGCONFIG(TAG, "iDotMatrix BLE:");
   ESP_LOGCONFIG(TAG, "  Textzelle: %ux%u", this->text_cell_ >= 32 ? 16 : 8, this->text_cell_ >= 32 ? 32 : 16);
   ESP_LOGCONFIG(TAG, "  Textmodus: %u, Tempo: %u, Farbmodus: %u", this->mode_, this->speed_, this->color_mode_);
+  ESP_LOGCONFIG(TAG, "  Anzeigemodus: %s", this->render_mode_ == 1 ? "Pixel-Text (3x5, 32x32)" : "Klassisch (Panel-Text)");
 }
 
 light::LightTraits IDotMatrix::get_traits() {
@@ -232,6 +248,10 @@ void IDotMatrix::loop() {
     this->text_size_select_->publish_state(static_cast<size_t>(this->text_cell_ >= 32 ? 1 : 0));
     this->size_sel_synced_ = true;
   }
+  if (!this->render_sel_synced_ && this->render_mode_select_ != nullptr) {
+    this->render_mode_select_->publish_state(static_cast<size_t>(this->render_mode_));
+    this->render_sel_synced_ = true;
+  }
   if (!this->connected_ || this->handle_ == 0)
     return;
 
@@ -243,10 +263,27 @@ void IDotMatrix::loop() {
     this->queue_.clear();
     this->enqueue_raw_(command_(0x07, 0x01, {static_cast<uint8_t>(this->screen_ ? 1 : 0)}));
     this->enqueue_raw_(command_(0x04, 0x80, {this->brightness_}));
-    if (!this->text_.empty())
+    if (this->render_mode_ == 1) {
+      this->pixel_enter_();
+      if (!this->text_.empty())
+        this->pixel_queue_update_(this->text_);
+    } else if (!this->text_.empty()) {
       this->enqueue_raw_(this->build_text_packet_(this->text_));
-    ESP_LOGI(TAG, "Grundzustand gesendet (Bildschirm %s, Helligkeit %u, Text %u Zeichen)", this->screen_ ? "an" : "aus",
-             this->brightness_, this->text_.size());
+    }
+    ESP_LOGI(TAG, "Grundzustand gesendet (Bildschirm %s, Helligkeit %u, Modus %s, Text %u Zeichen)",
+             this->screen_ ? "an" : "aus", this->brightness_,
+             this->render_mode_ == 1 ? "Pixel-Text" : "klassisch", this->text_.size());
+  }
+
+  // Pixelmodus: Bild zeichnen, sobald die Warteschlange abgearbeitet ist
+  if (this->render_mode_ == 1 && this->pixel_wanted_valid_ && this->resend_ && this->queue_.empty()) {
+    this->pixel_wanted_valid_ = false;
+    this->pixel_render_(this->pixel_wanted_);
+    if (!this->frame_valid_)
+      this->pixel_clear_enqueue_();
+    const uint32_t changed = this->pixel_diff_enqueue_();
+    ESP_LOGI(TAG, "Pixelbild: %u Pixel geändert, %u Schreibvorgänge in der Warteschlange", changed,
+             static_cast<unsigned>(this->queue_.size()));
   }
 
   if (this->queue_.empty())
@@ -284,9 +321,12 @@ std::vector<uint8_t> IDotMatrix::command_(uint8_t opcode, uint8_t subcommand, co
 }
 
 void IDotMatrix::set_color(uint8_t r, uint8_t g, uint8_t b) {
+  const bool changed = r != this->r_ || g != this->g_ || b != this->b_;
   this->r_ = r;
   this->g_ = g;
   this->b_ = b;
+  if (changed && this->render_mode_ == 1 && this->connected_)
+    this->pixel_queue_update_(this->text_);
 }
 
 void IDotMatrix::set_screen(bool on) {
@@ -313,6 +353,10 @@ void IDotMatrix::set_text(const std::string &text) {
   ESP_LOGI(TAG, "Text anzeigen (%u Zeichen): '%s'", this->text_.size(), this->text_.c_str());
   if (!this->connected_)
     return;
+  if (this->render_mode_ == 1) {
+    this->pixel_queue_update_(this->text_);  // zeichnen, sobald die Warteschlange leer ist
+    return;
+  }
   this->queue_.clear();  // alte, halb gesendete Texte verwerfen
   this->enqueue_raw_(this->build_text_packet_(this->text_));
 }
@@ -352,6 +396,26 @@ void IDotMatrix::set_text_size_index(uint8_t index) {
     return;
   this->text_cell_ = cell;
   this->refresh();
+}
+
+void IDotMatrix::set_render_mode_index(uint8_t index) {
+  if (index > 1 || index == this->render_mode_)
+    return;
+  this->render_mode_ = index;
+  this->render_pref_.save(&this->render_mode_);
+  this->render_pref_.sync();
+  ESP_LOGI(TAG, "Anzeigemodus: %s", index == 1 ? "Pixel-Text (3x5, 32x32)" : "Klassisch (Panel-Text)");
+  if (!this->connected_)
+    return;
+  this->queue_.clear();
+  this->pixel_wanted_valid_ = false;
+  if (index == 1) {
+    this->pixel_enter_();
+    if (!this->text_.empty())
+      this->pixel_queue_update_(this->text_);
+  } else {
+    this->pixel_leave_();
+  }
 }
 
 void IDotMatrix::set_text_mode_value(float mode) {
@@ -474,6 +538,178 @@ std::vector<uint8_t> IDotMatrix::build_text_packet_(const std::string &text) con
   out[15] = 0x0C;
   std::copy(packet.begin(), packet.end(), out.begin() + 16);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Pixel-Text-Modus: 32x32-Bild auf dem ESP32, differentielle Pixelbefehle
+// ---------------------------------------------------------------------------
+//
+// Protokoll (markusressel/idotmatrix-api-client, docs/DEVICE-PROTOCOL.md,
+// am Geraet verifiziert): Zeichenmodus betreten/verlassen mit 05 00 04 01 01
+// bzw. ...00; einzelne Pixel setzt der Befehl
+//   05 01 00 <r> <g> <b> <x> <y> <x> <y> ...   (hoechstens 255 Koordinaten)
+// Der ESP32 haelt das zuletzt gesendete Bild (frame_) und schickt pro
+// Textaenderung nur die Pixel, deren Farbe sich tatsaechlich aendert –
+// Hintergrund und Text in je einem Befehl je Farbe.
+
+const uint8_t *IDotMatrix::pixel_glyph_(char c) const {
+  unsigned char u = static_cast<unsigned char>(c);
+  if (u >= 'a' && u <= 'z')
+    u = static_cast<unsigned char>(u - 'a' + 'A');
+  if (u < PIXEL3X5_FIRST || u > PIXEL3X5_LAST)
+    u = '?';
+  return PIXEL3X5[u - PIXEL3X5_FIRST];
+}
+
+void IDotMatrix::pixel_queue_update_(const std::string &text) {
+  this->pixel_wanted_ = text;
+  this->pixel_wanted_valid_ = true;
+}
+
+void IDotMatrix::pixel_render_(const std::string &text) {
+  memset(this->target_, 0, sizeof(this->target_));
+  const uint8_t fg_r = this->r_, fg_g = this->g_, fg_b = this->b_;
+
+  // Zeilenumbruch: 6 Zeichen a 5x6 Pixel, hoechstens 5 Zeilen
+  const uint8_t cols = 6, max_lines = 5;
+  std::vector<std::string> lines;
+  std::string cur;
+  size_t i = 0;
+  while (i < text.size()) {
+    size_t j = i;
+    while (j < text.size() && text[j] != ' ')
+      j++;
+    std::string word = text.substr(i, j - i);
+    i = j + 1;
+    if (word.empty())
+      continue;
+    while (word.size() > cols) {  // zu lange Woerter hart trennen
+      if (!cur.empty()) {
+        lines.push_back(cur);
+        cur.clear();
+      }
+      lines.push_back(word.substr(0, cols));
+      word = word.substr(cols);
+    }
+    if (cur.empty()) {
+      cur = word;
+    } else if (cur.size() + 1 + word.size() <= cols) {
+      cur += ' ';
+      cur += word;
+    } else {
+      lines.push_back(cur);
+      cur = word;
+    }
+  }
+  if (!cur.empty())
+    lines.push_back(cur);
+  if (lines.empty())
+    return;
+  const uint8_t shown = lines.size() > max_lines ? max_lines : static_cast<uint8_t>(lines.size());
+  const uint8_t y0 = static_cast<uint8_t>((32 - shown * 6) / 2);
+  for (uint8_t li = 0; li < shown; li++) {
+    const std::string &line = lines[li];
+    const uint8_t len = static_cast<uint8_t>(std::min<size_t>(line.size(), cols));
+    const uint8_t x0 = static_cast<uint8_t>((32 - len * 5 + 1) / 2);
+    const uint8_t y = y0 + li * 6;
+    for (uint8_t k = 0; k < len; k++) {
+      const uint8_t *glyph = this->pixel_glyph_(line[k]);
+      for (uint8_t gy = 0; gy < 5; gy++) {
+        for (uint8_t gx = 0; gx < 3; gx++) {
+          if ((glyph[gy] >> gx) & 1) {
+            const uint8_t px = x0 + k * 5 + gx;
+            const uint8_t py = y + gy;
+            if (px < 32 && py < 32) {
+              const size_t o = (static_cast<size_t>(py) * 32 + px) * 3;
+              this->target_[o] = fg_r;
+              this->target_[o + 1] = fg_g;
+              this->target_[o + 2] = fg_b;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+size_t IDotMatrix::pixel_max_pixels_() const {
+  size_t n = 1;
+  if (this->mtu_ > 12)
+    n = (static_cast<size_t>(this->mtu_) - 10) / 2;  // Kopf 4 + 3 Farbbytes + 2 Byte je Pixel, ein Schreibvorgang
+  if (n > 255)
+    n = 255;  // Protokollgrenze
+  return n;
+}
+
+void IDotMatrix::pixel_enqueue_pixels_(uint8_t r, uint8_t g, uint8_t b, const std::vector<uint8_t> &coords) {
+  const size_t max_px = this->pixel_max_pixels_();
+  const size_t count = coords.size() / 2;
+  for (size_t start = 0; start < count; start += max_px) {
+    const size_t end = std::min(count, start + max_px);
+    std::vector<uint8_t> payload;
+    payload.reserve(4 + (end - start) * 2);
+    payload.push_back(0x00);  // Zeichenmodus 0 = nicht spiegeln
+    payload.push_back(r);
+    payload.push_back(g);
+    payload.push_back(b);
+    for (size_t k = start; k < end; k++) {
+      payload.push_back(coords[2 * k]);
+      payload.push_back(coords[2 * k + 1]);
+    }
+    this->enqueue_raw_(command_(0x05, 0x01, payload));
+  }
+}
+
+void IDotMatrix::pixel_clear_enqueue_() {
+  std::vector<uint8_t> coords;
+  coords.reserve(32 * 32 * 2);
+  for (uint8_t y = 0; y < 32; y++) {
+    for (uint8_t x = 0; x < 32; x++) {
+      coords.push_back(x);
+      coords.push_back(y);
+    }
+  }
+  this->pixel_enqueue_pixels_(0, 0, 0, coords);
+  memset(this->frame_, 0, sizeof(this->frame_));
+  this->frame_valid_ = true;
+}
+
+uint32_t IDotMatrix::pixel_diff_enqueue_() {
+  std::vector<uint8_t> bg, fg;
+  uint32_t changed = 0;
+  for (uint8_t y = 0; y < 32; y++) {
+    for (uint8_t x = 0; x < 32; x++) {
+      const size_t o = (static_cast<size_t>(y) * 32 + x) * 3;
+      if (this->frame_[o] == this->target_[o] && this->frame_[o + 1] == this->target_[o + 1] &&
+          this->frame_[o + 2] == this->target_[o + 2])
+        continue;
+      changed++;
+      const bool black = (this->target_[o] | this->target_[o + 1] | this->target_[o + 2]) == 0;
+      std::vector<uint8_t> &list = black ? bg : fg;
+      list.push_back(x);
+      list.push_back(y);
+      this->frame_[o] = this->target_[o];
+      this->frame_[o + 1] = this->target_[o + 1];
+      this->frame_[o + 2] = this->target_[o + 2];
+    }
+  }
+  if (!bg.empty())
+    this->pixel_enqueue_pixels_(0, 0, 0, bg);
+  if (!fg.empty())
+    this->pixel_enqueue_pixels_(this->r_, this->g_, this->b_, fg);
+  return changed;
+}
+
+void IDotMatrix::pixel_enter_() {
+  this->enqueue_raw_(command_(0x04, 0x01, {0x01}));  // Zeichenmodus betreten
+  this->pixel_clear_enqueue_();
+}
+
+void IDotMatrix::pixel_leave_() {
+  this->enqueue_raw_(command_(0x04, 0x01, {0x00}));  // Zeichenmodus verlassen
+  this->frame_valid_ = false;
+  if (!this->text_.empty())
+    this->enqueue_raw_(this->build_text_packet_(this->text_));
 }
 
 // ---------------------------------------------------------------------------
