@@ -225,6 +225,9 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
           <option value="6">Pulsieren</option>
           <option value="7">Tetris (nur klassisch)</option>
           <option value="8">F&uuml;llen (nur klassisch)</option>
+          <option value="9">Federn (nur Pixel-Text)</option>
+          <option value="10">Entschl&uuml;sseln (nur Pixel-Text)</option>
+          <option value="11">Welle (nur Pixel-Text)</option>
         </select>
         <p class="hinweis" style="text-align:left; margin-top:6px" id="tmode-hinweis"></p>
       </div>
@@ -403,9 +406,11 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   function ausModeHinweis() {
     const pixel = selRender.value === "1";
     [7, 8].forEach((i) => { selMode.options[i].disabled = pixel; });
-    if (pixel && (selMode.value === "7" || selMode.value === "8")) selMode.value = "0";
+    [9, 10, 11].forEach((i) => { selMode.options[i].disabled = !pixel; });
+    const v = parseInt(selMode.value, 10);
+    if ((pixel && (v === 7 || v === 8)) || (!pixel && v >= 9)) selMode.value = "0";
     $("tmode-hinweis").textContent = pixel
-      ? "Pixel-Text (3\u00d75): Laufschrift, r\u00fcckw\u00e4rts, senkrecht, Blinken, Pulsieren \u2013 zeichnet das Ger\u00e4t Bild f\u00fcr Bild. Tetris/F\u00fcllen und Schriftart/-gr\u00f6\u00dfe gehen nur klassisch."
+      ? "Pixel-Text (3\u00d75): Laufschrift, r\u00fcckw\u00e4rts, senkrecht, Blinken, Pulsieren sowie Federn, Entschl\u00fcsseln und Welle (nach Ideen der MIT-lizenzierten ASCII-Sammlung ascii-magic-art) \u2013 zeichnet das Ger\u00e4t Bild f\u00fcr Bild. Tetris/F\u00fcllen und Schriftart/-gr\u00f6\u00dfe gehen nur klassisch."
       : "Klassisch: alle neun Textmodi (auch Tetris/F\u00fcllen) macht das Panel selbst. Tempo und Farbe wirken.";
   }
 
@@ -863,7 +868,8 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
         if (!hatGespeichert) {
           if (typeof z.text === "string") eingabe.value = z.text;
           if (z.render === "0" || z.render === "1") selRender.value = z.render;
-          if (z.mode !== undefined) selMode.value = String(+z.mode);
+          if (z.render === "1" && +z.fx > 0) selMode.value = String(8 + +z.fx);
+          else if (z.mode !== undefined) selMode.value = String(+z.mode);
           if (z.speed !== undefined) schieberSpeed.value = String(+z.speed);
           anzeigeSpeed.textContent = schieberSpeed.value;
           ausModeHinweis();

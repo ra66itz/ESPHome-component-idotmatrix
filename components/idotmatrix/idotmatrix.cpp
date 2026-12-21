@@ -416,7 +416,10 @@ void IDotMatrix::set_text_speed_value(float speed) {
 }
 
 void IDotMatrix::set_text_mode_index(uint8_t index) {
-  if (index > 8 || index == this->mode_)
+  if (index > 8)
+    return;
+  this->pixel_extra_ = 0;  // normaler Textmodus beendet einen Zusatz-Effekt
+  if (index == this->mode_)
     return;
   this->mode_ = index;
   this->refresh();
@@ -662,24 +665,27 @@ void IDotMatrix::pixel_render_(const std::string &text) {
   this->pixel_render_fx_();
 }
 
-void IDotMatrix::pixel_draw_line_(const std::string &line, int16_t x0, int16_t y0, uint8_t r, uint8_t g, uint8_t b) {
-  for (size_t k = 0; k < line.size(); k++) {
-    const uint8_t *glyph = this->pixel_glyph_(line[k]);
-    for (uint8_t gy = 0; gy < 5; gy++) {
-      for (uint8_t gx = 0; gx < 3; gx++) {
-        if (!((glyph[gy] >> gx) & 1))
-          continue;
-        const int16_t px = static_cast<int16_t>(x0 + static_cast<int16_t>(k * 5) + gx);
-        const int16_t py = static_cast<int16_t>(y0 + gy);
-        if (px < 0 || px >= 32 || py < 0 || py >= 32)
-          continue;
-        const size_t o = (static_cast<size_t>(py) * 32 + px) * 3;
-        this->target_[o] = r;
-        this->target_[o + 1] = g;
-        this->target_[o + 2] = b;
-      }
+void IDotMatrix::pixel_draw_char_(char c, int16_t x0, int16_t y0, uint8_t r, uint8_t g, uint8_t b) {
+  const uint8_t *glyph = this->pixel_glyph_(c);
+  for (uint8_t gy = 0; gy < 5; gy++) {
+    for (uint8_t gx = 0; gx < 3; gx++) {
+      if (!((glyph[gy] >> gx) & 1))
+        continue;
+      const int16_t px = static_cast<int16_t>(x0 + gx);
+      const int16_t py = static_cast<int16_t>(y0 + gy);
+      if (px < 0 || px >= 32 || py < 0 || py >= 32)
+        continue;
+      const size_t o = (static_cast<size_t>(py) * 32 + px) * 3;
+      this->target_[o] = r;
+      this->target_[o + 1] = g;
+      this->target_[o + 2] = b;
     }
   }
+}
+
+void IDotMatrix::pixel_draw_line_(const std::string &line, int16_t x0, int16_t y0, uint8_t r, uint8_t g, uint8_t b) {
+  for (size_t k = 0; k < line.size(); k++)
+    this->pixel_draw_char_(line[k], static_cast<int16_t>(x0 + static_cast<int16_t>(k * 5)), y0, r, g, b);
 }
 
 // target_ aus pixel_lines_ nach Textmodus bauen (mode_: 0 fest, 1 Laufschrift
@@ -692,6 +698,10 @@ void IDotMatrix::pixel_render_fx_() {
     fx = 0;  // Tetris/Fuellen gibt es im Pixelmodus nicht -> feststehend
   if (this->pixel_lines_.empty())
     return;
+  if (this->pixel_extra_ != 0) {
+    this->pixel_render_extra_();
+    return;
+  }
   uint8_t r = this->r_, g = this->g_, b = this->b_;
 
   if (fx == 1 || fx == 2) {
@@ -738,6 +748,72 @@ void IDotMatrix::pixel_render_fx_() {
   }
 }
 
+// Zusatz-Effekte fuer Pixel-Text, nur optisch (Ideen nach der MIT-lizenzierten
+// ASCII-Sammlung ascii-magic-art: "bouncing letters", "decode reveal"):
+// 1 Federn: Buchstaben fallen nacheinander von oben ein, federn kurz und
+//   liegen dann; am Zyklusende rutscht alles nach unten weg.
+// 2 Entschluesseln: links beginnend wird der Text sichtbar, davor flimmern
+//   Zufallszeichen.
+// 3 Welle: Buchstaben wogen senkrecht auf und ab.
+void IDotMatrix::pixel_render_extra_() {
+  const uint8_t r = this->r_, g = this->g_, b = this->b_;
+  const uint8_t n = this->pixel_lines_.size() > 5 ? 5 : static_cast<uint8_t>(this->pixel_lines_.size());
+  const int16_t y0 = static_cast<int16_t>((32 - n * 6) / 2);
+  const uint16_t tick = static_cast<uint16_t>(this->pixel_fx_pos_);
+
+  if (this->pixel_extra_ == 1) {
+    // Fall- und Federkurve je Buchstabe (8 Pixel runter, 3 hoch, 1 hoch, ruhen)
+    static const int8_t fall[] = {-8, -7, -6, -5, -4, -3, -2, -1, 0, -1, -2, -1, 0, -1, 0, 0};
+    const int16_t away = tick > 170 ? static_cast<int16_t>(tick - 170) : 0;
+    int16_t gi = 0;
+    for (uint8_t li = 0; li < n; li++) {
+      const std::string &line = this->pixel_lines_[li];
+      const uint8_t len = static_cast<uint8_t>(std::min<size_t>(line.size(), 6));
+      const int16_t x0 = static_cast<int16_t>((32 - len * 5 + 1) / 2);
+      for (uint8_t k = 0; k < len; k++, gi++) {
+        const int16_t t = static_cast<int16_t>(tick) - gi * 2;
+        if (t < 0)
+          continue;
+        const int16_t off = t < static_cast<int16_t>(sizeof(fall)) ? fall[t] : 0;
+        this->pixel_draw_char_(line[k], static_cast<int16_t>(x0 + k * 5),
+                               static_cast<int16_t>(y0 + li * 6 + off + away), r, g, b);
+      }
+    }
+    return;
+  }
+
+  if (this->pixel_extra_ == 2) {
+    static const char pool[] = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#$%&@+=";
+    const uint8_t pool_len = static_cast<uint8_t>(sizeof(pool) - 1);
+    const int16_t reveal = static_cast<int16_t>(tick / 2);
+    int16_t gi = 0;
+    for (uint8_t li = 0; li < n; li++) {
+      const std::string &line = this->pixel_lines_[li];
+      const uint8_t len = static_cast<uint8_t>(std::min<size_t>(line.size(), 6));
+      const int16_t x0 = static_cast<int16_t>((32 - len * 5 + 1) / 2);
+      for (uint8_t k = 0; k < len; k++, gi++) {
+        char c = line[k];
+        if (gi >= reveal)
+          c = pool[(tick * 7 + gi * 13 + (tick >> 2)) % pool_len];
+        this->pixel_draw_char_(c, static_cast<int16_t>(x0 + k * 5), static_cast<int16_t>(y0 + li * 6), r, g, b);
+      }
+    }
+    return;
+  }
+
+  // 3 Welle
+  int16_t gi = 0;
+  for (uint8_t li = 0; li < n; li++) {
+    const std::string &line = this->pixel_lines_[li];
+    const uint8_t len = static_cast<uint8_t>(std::min<size_t>(line.size(), 6));
+    const int16_t x0 = static_cast<int16_t>((32 - len * 5 + 1) / 2);
+    for (uint8_t k = 0; k < len; k++, gi++) {
+      const int16_t off = static_cast<int16_t>(lroundf(2.5f * sinf(static_cast<float>(tick + gi) * 0.55f)));
+      this->pixel_draw_char_(line[k], static_cast<int16_t>(x0 + k * 5), static_cast<int16_t>(y0 + li * 6 + off), r, g, b);
+    }
+  }
+}
+
 // target_ -> Panel: Differenz zur zuletzt gesendeten frame_ als 05 01-Befehle
 void IDotMatrix::pixel_commit_() {
   if (!this->frame_valid_)
@@ -750,12 +826,15 @@ void IDotMatrix::pixel_commit_() {
 void IDotMatrix::pump_pixel_fx_() {
   if (this->render_mode_ != 1 || this->mal_active_ || !this->resend_ || !this->queue_.empty())
     return;
+  const uint8_t ex = this->pixel_extra_;
   const uint8_t fx = this->mode_;
-  if (fx == 0 || fx > 6 || this->pixel_lines_.empty())
+  if ((ex == 0 && (fx == 0 || fx > 6)) || this->pixel_lines_.empty())
     return;
   // Tempo 0..100 -> Takt in ms (Laufschrift 1 Pixel je Takt)
   uint32_t interval;
-  if (fx == 5 || fx == 6)
+  if (ex != 0)
+    interval = 150 > this->speed_ ? 150 - this->speed_ : 30;
+  else if (fx == 5 || fx == 6)
     interval = 420 > 2 * this->speed_ ? 420 - 2 * this->speed_ : 150;
   else
     interval = 240 > 2 * this->speed_ ? 240 - 2 * this->speed_ : 30;
@@ -763,7 +842,18 @@ void IDotMatrix::pump_pixel_fx_() {
   if (now - this->pixel_fx_last_ms_ < interval)
     return;
   this->pixel_fx_last_ms_ = now;
-  if (fx == 5) {
+  if (ex == 1) {
+    this->pixel_fx_pos_ = static_cast<int16_t>((this->pixel_fx_pos_ + 1) % 200);
+  } else if (ex == 2) {
+    int16_t total = 0;
+    const uint8_t n = this->pixel_lines_.size() > 5 ? 5 : static_cast<uint8_t>(this->pixel_lines_.size());
+    for (uint8_t li = 0; li < n; li++)
+      total += static_cast<int16_t>(std::min<size_t>(this->pixel_lines_[li].size(), 6));
+    const int16_t cycle = static_cast<int16_t>(total * 2 + 40);
+    this->pixel_fx_pos_ = static_cast<int16_t>((this->pixel_fx_pos_ + 1) % cycle);
+  } else if (ex == 3) {
+    this->pixel_fx_pos_ = static_cast<int16_t>((this->pixel_fx_pos_ + 1) % 64);
+  } else if (fx == 5) {
     this->pixel_fx_blink_ = !this->pixel_fx_blink_;
   } else if (fx == 6) {
     this->pixel_fx_pos_ = static_cast<int16_t>((this->pixel_fx_pos_ + 1) % 48);
@@ -961,12 +1051,12 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
     char head[192];
     snprintf(head, sizeof(head),
              "kind=idotmatrix\nw=32\nh=32\nconn=%u\nrender=%u\nmode=%u\nspeed=%u\nbright=%u\n"
-             "r=%u\ng=%u\nb=%u\nframes=%u\nfps=%u\nplay=%u\nidx=%u\neq=1\nshow=%s\n",
+             "r=%u\ng=%u\nb=%u\nframes=%u\nfps=%u\nplay=%u\nidx=%u\neq=1\nfx=%u\nshow=%s\n",
              this->connected_ ? 1u : 0u, static_cast<unsigned>(this->render_mode_), static_cast<unsigned>(this->mode_),
              static_cast<unsigned>(this->speed_), static_cast<unsigned>(this->brightness_), this->r_, this->g_, this->b_,
              static_cast<unsigned>(this->anim_count_), static_cast<unsigned>(this->anim_fps_),
              this->anim_playing_ ? 1u : 0u, static_cast<unsigned>(this->anim_index_),
-             this->mal_active_ ? "anim" : "text");
+             static_cast<unsigned>(this->pixel_extra_), this->mal_active_ ? "anim" : "text");
     // Text als letzte Zeile und roh (set_text entfernt Zeilenumbrueche)
     std::string body = head;
     body += "text=";
@@ -982,7 +1072,7 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
     const bool has_speed = request->hasArg("speed");
     const bool has_col = request->hasArg("r") && request->hasArg("g") && request->hasArg("b");
     const long render = has_render ? strtol(request->arg("render").c_str(), nullptr, 10) : -1;
-    const long mode = has_mode ? strtol(request->arg("mode").c_str(), nullptr, 10) : -1;
+    long mode = has_mode ? strtol(request->arg("mode").c_str(), nullptr, 10) : -1;
     const long speed = has_speed ? strtol(request->arg("speed").c_str(), nullptr, 10) : -1;
     uint8_t r = 255, g = 255, b = 255;
     if (has_col) {
@@ -990,10 +1080,16 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
       g = static_cast<uint8_t>(strtol(request->arg("g").c_str(), nullptr, 10) & 0xFF);
       b = static_cast<uint8_t>(strtol(request->arg("b").c_str(), nullptr, 10) & 0xFF);
     }
-    if (render > 1 || mode > 8 || speed > 100 || text.size() > 500) {
+    if (render > 1 || mode > 11 || speed > 100 || text.size() > 500) {
       request->send(400, "text/plain", "Wert ungueltig");
       return;
     }
+    // 9..11 sind Pixel-Zusatz-Effekte (Federn, Entschluesseln, Welle):
+    // im klassischen Modus und fuer Tetris/Fuellen im Pixelmodus auf 0 legen
+    if (mode > 8 && render == 0)
+      mode = 0;
+    if (render == 1 && (mode == 7 || mode == 8))
+      mode = 0;
     this->defer([this, text, render, mode, speed, has_col, r, g, b]() {
       if (render >= 0)
         this->set_render_mode_index(static_cast<uint8_t>(render));
@@ -1002,8 +1098,10 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
         this->set_text_color_mode_index(1);
         this->set_color(r, g, b);
       }
-      if (mode >= 0)
-        this->set_text_mode_index(static_cast<uint8_t>(mode));
+      if (mode >= 0) {
+        this->set_text_mode_index(static_cast<uint8_t>(mode > 8 ? 0 : mode));
+        this->set_pixel_extra(static_cast<uint8_t>(mode > 8 ? mode - 8 : 0));
+      }
       if (speed >= 0)
         this->set_text_speed_value(static_cast<float>(speed));
       this->set_text(text);

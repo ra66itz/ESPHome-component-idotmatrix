@@ -120,6 +120,15 @@ this mode too: `0` fixed, `1` marquee right→left, `2` marquee left→right, `3
 changed between two frames; `7`/`8` (Tetris, filling) stay classic-mode only and fall back to fixed.
 The tempo (`text_speed` 0–100) sets the frame interval.
 
+Three pixel-only effects follow the ideas of the MIT-licensed ASCII animation collection
+[ascii-magic-art](https://github.com/kailashsr38/ascii-magic-art) (bouncing letters, decode reveal) —
+no code taken: its pieces are 40–120 character grids drawn by JavaScript in a browser and do not fit
+a 32x32 LED matrix. Here they work on the 3x5 text: mode `9` bounce (letters drop in one by one,
+bounce briefly and settle, then the line slides off), `10` decode (cipher characters flicker, then
+the text resolves left to right), `11` wave (letters bob up and down). In the app these are the
+options 9–11 of `Textmodus` and are enabled only in Pixel-Text mode (`POST /api/text` accepts
+`mode=0…11`; values above 8 are clamped to 0 in classic mode).
+
 Updates are differential: `frame_` holds what the panel is showing, `target_` the newly rendered
 text, and only pixels whose colour actually changed are transmitted:
 

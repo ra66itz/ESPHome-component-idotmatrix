@@ -84,6 +84,8 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   void set_font_select(select::Select *s) { this->font_select_ = s; }
   void set_text_size_select(select::Select *s) { this->text_size_select_ = s; }
   void set_render_mode_config(int mode) { this->render_mode_cfg_ = mode; }
+  // Zusatz-Effekte fuer Pixel-Text (1 Federn, 2 Entschluesseln, 3 Welle); 0 = aus
+  void set_pixel_extra(uint8_t extra) { this->pixel_extra_ = extra; }
   void set_render_mode_index(uint8_t index);
   void set_render_mode_select(select::Select *s) { this->render_mode_select_ = s; }
   void set_brightness(float percent);
@@ -123,7 +125,9 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   const uint8_t *pixel_glyph_(char c) const;
   void pixel_render_(const std::string &text);
   void pixel_render_fx_();
+  void pixel_render_extra_();
   void pixel_commit_();
+  void pixel_draw_char_(char c, int16_t x0, int16_t y0, uint8_t r, uint8_t g, uint8_t b);
   void pixel_draw_line_(const std::string &line, int16_t x0, int16_t y0, uint8_t r, uint8_t g, uint8_t b);
   void pump_pixel_fx_();
   void pixel_queue_update_(const std::string &text);
@@ -191,6 +195,7 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   int16_t pixel_fx_pos_{0};
   uint32_t pixel_fx_last_ms_{0};
   bool pixel_fx_blink_{false};
+  uint8_t pixel_extra_{0};  // 0 aus, 1 Federn, 2 Entschluesseln, 3 Welle (nur Pixel-Text)
   bool mode_sel_synced_{false};
   bool color_sel_synced_{false};
   bool font_sel_synced_{false};
