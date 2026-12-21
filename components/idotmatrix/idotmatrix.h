@@ -196,6 +196,7 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   uint32_t pixel_fx_last_ms_{0};
   bool pixel_fx_blink_{false};
   uint8_t pixel_extra_{0};  // 0 aus, 1 Federn, 2 Entschluesseln, 3 Welle (nur Pixel-Text)
+  long order_seq_{-1};      // zuletzt angenommene Auftragsnummer von /api/order
   bool mode_sel_synced_{false};
   bool color_sel_synced_{false};
   bool font_sel_synced_{false};

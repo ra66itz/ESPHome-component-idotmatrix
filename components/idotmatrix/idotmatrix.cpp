@@ -1035,7 +1035,7 @@ bool IDotMatrix::canHandle(AsyncWebServerRequest *request) const {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   const auto url = request->url_to(url_buf);
   return url == "/mal" || url == "/app" || url == "/api/state" || url == "/api/text" || url == "/api/bright" ||
-         url == "/mal/set" || url == "/mal/status" || url == "/mal/frame" || url == "/mal/anim";
+         url == "/api/order" || url == "/mal/set" || url == "/mal/status" || url == "/mal/frame" || url == "/mal/anim";
 }
 
 void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
@@ -1043,8 +1043,12 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
   const auto url = request->url_to(url_buf);
 
   if (url == "/mal" || url == "/app") {
-    request->send(request->beginResponse(200, "text/html; charset=utf-8",
-                                         reinterpret_cast<const uint8_t *>(MALMODUS_HTML), MALMODUS_HTML_SIZE));
+    auto *resp = request->beginResponse(200, "text/html; charset=utf-8",
+                                        reinterpret_cast<const uint8_t *>(MALMODUS_HTML), MALMODUS_HTML_SIZE);
+    // Seite nicht zwischenspeichern: sonst zeigt der Browser nach einem Update
+    // noch die alte Oberflaeche (und damit alte Optionen).
+    resp->addHeader("Cache-Control", "no-store");
+    request->send(resp);
     return;
   }
   if (url == "/api/state") {
@@ -1104,6 +1108,61 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
       }
       if (speed >= 0)
         this->set_text_speed_value(static_cast<float>(speed));
+      this->set_text(text);
+    });
+    request->send(200, "text/plain", "ok");
+    return;
+  }
+  if (url == "/api/order") {
+    // REST fuer Meldungen im Auftragsformat des Spieler-Dienstes:
+    //   <farbe>|<nr>|<text>      (wie GET /v1/players/<key>/display)
+    // farbe: g = gruen (Join), r = rot (Leave), d = orange (Tod),
+    //        b = Regenbogen, w = weiss (auch alles Unbekannte).
+    // Grundsatz: nur ein *neuer* Auftrag (<nr> groesser/anders) wird gesendet.
+    const std::string line = request->hasArg("line") ? pct_decode_(request->arg("line")) : std::string();
+    const size_t p1 = line.find('|');
+    const size_t p2 = (p1 == std::string::npos) ? std::string::npos : line.find('|', p1 + 1);
+    if (line.size() < 4 || p1 != 1 || p2 == std::string::npos || p2 <= 2) {
+      request->send(400, "text/plain", "line=<farbe>|<nr>|<text>");
+      return;
+    }
+    const char farbe = line[0];
+    const long nr = strtol(line.substr(2, p2 - 2).c_str(), nullptr, 10);
+    const std::string text = line.substr(p2 + 1);
+    if (strchr("grdbw", farbe) == nullptr || text.empty() || text.size() > 500) {
+      request->send(400, "text/plain", "farbe (g r d b w), text fehlt oder zu lang");
+      return;
+    }
+    if (nr == this->order_seq_) {
+      request->send(200, "text/plain", "unveraendert");
+      return;
+    }
+    this->order_seq_ = nr;
+    const bool rainbow = farbe == 'b';
+    uint8_t r = 255, g = 255, b = 255;
+    if (farbe == 'g') {
+      r = 0;
+      g = 255;
+      b = 0;
+    } else if (farbe == 'r') {
+      r = 255;
+      g = 0;
+      b = 0;
+    } else if (farbe == 'd') {
+      r = 255;
+      g = 140;
+      b = 0;
+    }
+    this->defer([this, text, r, g, b, rainbow]() {
+      this->set_render_mode_index(0);  // klassischer Text; beendet auch den Malmodus
+      this->set_pixel_extra(0);
+      this->set_text_mode_index(1);    // Laufschrift
+      if (rainbow) {
+        this->set_text_color_mode_index(2);  // Regenbogen-Verlauf
+      } else {
+        this->set_text_color_mode_index(1);  // eigene Farbe
+        this->set_color(r, g, b);
+      }
       this->set_text(text);
     });
     request->send(200, "text/plain", "ok");

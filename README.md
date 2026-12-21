@@ -148,19 +148,20 @@ Limits/notes: text colour is the current light colour (`Farbe`), the panel's `Fa
 is upper-case-only. A fixed text shows the first five lines (30 characters); Textmodus and Tempo
 animate or scroll it (see above).
 
-### Panel app: tabs Text and Animation (`/mal`, also `/app`)
+### Panel app: tabs Text and Malen (`/mal`, also `/app`)
 
 Open `http://idotmatrix-panel-xxxx.local/mal` (the device's own HTTP server, same port as the web
-UI). The page shows two tabs:
+UI). Two large tabs sit at the top: **Text** and **Malen**.
 
 - **Text** — text box, colour palette, `Anzeigemodus` (classic panel text or Pixel-Text 3×5),
-  `Textmodus` (fixed, marquee, reverse, vertical up/down, blinking, pulsing, plus Tetris/filling
-  in classic mode only), tempo, brightness. Options that do not exist in the selected render mode
-  are greyed out and the hint under the select says what applies; the colour is forced to "Eigene
-  Farbe" when sent from the app so it works in both modes. It posts `POST /api/text?t=…&render=…&mode=…&speed=…&r=…&g=…&b=…`
-  and `POST /api/bright?b=…`; `GET /api/state` returns `key=value` lines (kind, size, connection,
-  mode, speed, brightness, colour, frame count, fps, playing, `show=text|anim`).
-- **Animation** — a 32x32 canvas with pen, eraser, bucket fill, undo, clear, eight colours plus a
+  **`Schrifteffekt` as twelve visible buttons** (Feststehend, Laufschrift → links/rechts, Senkrecht
+  hoch/runter, Blinken, Pulsieren, Tetris, Füllen, Federn, Entschlüsseln, Welle — not a dropdown any
+  more), tempo, brightness. Buttons that do not exist in the selected render mode are greyed out and
+  the hint line says which ones; the colour is forced to "Eigene Farbe" when sent from the app so
+  it works in both modes. It posts `POST /api/text?t=…&render=…&mode=…&speed=…&r=…&g=…&b=…` and
+  `POST /api/bright?b=…`; `GET /api/state` returns `key=value` lines (kind, size, connection, mode,
+  speed, brightness, colour, frame count, fps, playing, `fx`, `show=text|anim`).
+- **Malen** — a 32x32 canvas with pen, eraser, bucket fill, undo, clear, eight colours plus a
   custom colour and two stamp buttons (heart, smiley). Every stroke is sent as soon as you lift the
   finger/mouse; the image is redrawn on the panel in the selected colour, again differentially
   through the same `05 01` pixel commands as Pixel-Text mode. A new `Text` value, a different
@@ -193,6 +194,33 @@ after reconnecting the component re-enters drawing mode and sends the current fr
 The HTTP handler is registered via `web_server_base::add_handler()` in the component's `setup()`.
 Do not call `web_server_base::init()` there — that starts the HTTP server before lwIP is up and
 crashes the device in a boot loop; the `web_server` component calls `init()` itself after Wi-Fi.
+
+### REST: sending messages (also Minecraft notifications) — `POST /api/order`
+
+The panel's own HTTP server is the interface for external services — no MQTT, no Home Assistant.
+The intended input is the order line of the player service (`GET /v1/players/<key>/display` →
+`<farbe>|<nr>|<text>`):
+
+```
+curl -X POST "http://idotmatrix-panel-xxxx.local/api/order?line=w%7C42%7C2%2F5%20ALEX%20BOB"
+# -> 200 "ok",  "unveraendert" if the number equals the last one, 400 with a short reason otherwise
+```
+
+- `<farbe>`: `g` green (player joined), `r` red (left), `d` orange (died), `b` rainbow (colour
+  cycle), `w` white (steady state / anything else) — same mapping as the iPixel player board.
+- `<nr>`: sequence number; the panel only reacts when the number differs from the last accepted one,
+  so polling the same order repeatedly causes no traffic. It is kept in RAM only (after a reboot the
+  next poll is shown once).
+- `<text>`: at most 500 bytes, displayed as classic marquee text; this leaves a running drawing/
+  animation and ends Pixel-Text mode.
+- `line` must be URL-encoded (spaces `%20`, `|` `%7C`). Further routes: `GET /api/state`,
+  `POST /api/text?t=…&render=0|1&mode=0…11&speed=0…100&r=…&g=…&b=…`, `POST /api/bright?b=5…100`.
+- No authentication (LAN/device network only); anyone who can reach the device can post.
+
+Who calls it? Either a small cron/script next to `mc-players-api` that polls
+`/v1/players/<key>/display` (with `X-Api-Key`) and posts the line to the panel, or — like the iPixel
+firmware — an `http_request` poller inside the device YAML. The latter is not implemented in the
+iDotMatrix component yet.
 
 ## Installation
 

@@ -40,25 +40,42 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   header .kopf { display: flex; align-items: baseline; gap: 12px; }
   header h1 { margin: 0; font-size: 21px; }
   header a { color: #9da7b3; font-size: 14px; }
-  .tabs { display: flex; gap: 4px; margin-top: 12px; }
+  .tabs { display: flex; gap: 8px; margin-top: 14px; }
   .tab {
+    flex: 1 1 0;
     font: inherit;
-    font-size: 15px;
-    padding: 9px 18px;
-    border: 0;
-    border-radius: 8px 8px 0 0;
-    background: #21262d;
-    color: #c4cdd5;
+    font-size: 17px;
+    font-weight: 600;
+    padding: 13px 10px;
+    border: 1px solid #30363d;
+    border-bottom: 0;
+    border-radius: 10px 10px 0 0;
+    background: #161b22;
+    color: #b6c2cf;
     cursor: pointer;
   }
-  .tab.aktiv { background: var(--hintergrund); color: var(--text); font-weight: 600; }
+  .tab:hover { background: #1f2630; color: #e6edf3; }
+  .tab.aktiv { background: #fff; color: var(--text); border-color: #fff; }
   main { max-width: 600px; margin: 0 auto; padding: 16px 16px 48px; }
   .karte {
     background: var(--karte);
     border: 1px solid var(--linie);
-    border-radius: 0 10px 10px 10px;
+    border-radius: 10px;
     padding: 16px;
   }
+  .effekte { display: flex; flex-wrap: wrap; gap: 8px; }
+  .effekt {
+    font-size: 14px;
+    padding: 8px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--linie);
+    background: #f6f8fa;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .effekt:hover { border-color: #afb8c1; }
+  .effekt.aktiv { background: var(--gruen); border-color: var(--gruen-dunkel); color: #fff; font-weight: 600; }
+  .effekt.gesperrt { opacity: 0.35; cursor: not-allowed; }
   .versteckt { display: none; }
   .feld { margin-bottom: 14px; }
   .feld label.titel { display: block; font-size: 13px; color: var(--grau); margin-bottom: 4px; }
@@ -186,7 +203,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     </div>
     <div class="tabs" role="tablist">
       <button class="tab aktiv" id="tab-text" role="tab">Text</button>
-      <button class="tab" id="tab-anim" role="tab">Animation</button>
+      <button class="tab" id="tab-anim" role="tab" title="Malen &amp; Animation">Malen</button>
     </div>
   </div>
 </header>
@@ -214,8 +231,9 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
       </div>
 
       <div class="feld">
-        <label class="titel" for="tmode">Textmodus</label>
-        <select id="tmode">
+        <label class="titel">Schrifteffekt</label>
+        <div class="effekte" id="effekte" role="radiogroup" aria-label="Schrifteffekt"></div>
+        <select id="tmode" class="versteckt" aria-hidden="true">
           <option value="0">Feststehend</option>
           <option value="1">Laufschrift (rechts &rarr; links)</option>
           <option value="2">Laufschrift r&uuml;ckw&auml;rts</option>
@@ -359,6 +377,40 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   $("tab-text").onclick = () => zeigeTab("text");
   $("tab-anim").onclick = () => zeigeTab("anim");
 
+  // ---------- Schrifteffekt-Knoepfe (sichtbar statt Auswahlliste) ----------
+  const EFFEKTE = [
+    { v: 0, n: "Feststehend" }, { v: 1, n: "Laufschrift \u2192 links" }, { v: 2, n: "Laufschrift \u2192 rechts" },
+    { v: 3, n: "Senkrecht hoch" }, { v: 4, n: "Senkrecht runter" }, { v: 5, n: "Blinken" },
+    { v: 6, n: "Pulsieren" }, { v: 7, n: "Tetris" }, { v: 8, n: "F\u00fcllen" },
+    { v: 9, n: "Federn" }, { v: 10, n: "Entschl\u00fcsseln" }, { v: 11, n: "Welle" }
+  ];
+  const effekteBox = $("effekte");
+  EFFEKTE.forEach((e) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "effekt";
+    b.textContent = e.n;
+    b.dataset.v = String(e.v);
+    b.setAttribute("role", "radio");
+    b.onclick = () => {
+      if (selMode.options[e.v].disabled) return;
+      selMode.value = String(e.v);
+      selMode.dispatchEvent(new Event("change"));
+    };
+    effekteBox.appendChild(b);
+  });
+  function effekteAnzeigen() {
+    effekteBox.querySelectorAll(".effekt").forEach((b) => {
+      const v = +b.dataset.v;
+      const gesperrt = selMode.options[v].disabled;
+      const an = !gesperrt && String(v) === selMode.value;
+      b.classList.toggle("aktiv", an);
+      b.classList.toggle("gesperrt", gesperrt);
+      b.setAttribute("aria-checked", an ? "true" : "false");
+      b.title = gesperrt ? "Im gew\u00e4hlten Anzeigemodus nicht verf\u00fcgbar" : "";
+    });
+  }
+
   function farbeRgb(hex) {
     const n = parseInt(hex.slice(1), 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -412,6 +464,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     $("tmode-hinweis").textContent = pixel
       ? "Pixel-Text (3\u00d75): Laufschrift, r\u00fcckw\u00e4rts, senkrecht, Blinken, Pulsieren sowie Federn, Entschl\u00fcsseln und Welle (nach Ideen der MIT-lizenzierten ASCII-Sammlung ascii-magic-art) \u2013 zeichnet das Ger\u00e4t Bild f\u00fcr Bild. Tetris/F\u00fcllen und Schriftart/-gr\u00f6\u00dfe gehen nur klassisch."
       : "Klassisch: alle neun Textmodi (auch Tetris/F\u00fcllen) macht das Panel selbst. Tempo und Farbe wirken.";
+    effekteAnzeigen();
   }
 
   function textSendeSpaeter() {
@@ -420,7 +473,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   }
   eingabe.addEventListener("input", () => { speichern(); textSendeSpaeter(); });
   selRender.addEventListener("change", () => { ausModeHinweis(); speichern(); textSendeSpaeter(); });
-  selMode.addEventListener("change", () => { speichern(); textSendeSpaeter(); });
+  selMode.addEventListener("change", () => { speichern(); textSendeSpaeter(); effekteAnzeigen(); });
   schieberSpeed.addEventListener("input", () => {
     anzeigeSpeed.textContent = schieberSpeed.value;
     speichern();
