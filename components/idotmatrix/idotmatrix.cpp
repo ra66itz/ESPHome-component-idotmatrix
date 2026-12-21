@@ -1,12 +1,15 @@
 #include "idotmatrix.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "ErriezCRC32.h"
 #include "fonts.h"
+#include "malmodus_page.h"
 #include "pixel3x5.h"
 
 namespace esphome {
@@ -51,6 +54,14 @@ void IDotMatrix::setup() {
   }
   this->render_mode_ = rm <= 1 ? rm : 0;
   ESP_LOGI(TAG, "Anzeigemodus: %s", this->render_mode_ == 1 ? "Pixel-Text (3x5, 32x32)" : "Klassisch (Panel-Text)");
+
+  // Malmodus: eigene Seite unter http://<geraet>/mal. Der Handler haengt am
+  // web_server_base (gleicher Port wie das Web-UI), unabhaengig von dessen Oberflaeche.
+  if (this->web_base_ != nullptr) {
+    this->web_base_->init();
+    this->web_base_->add_handler(this);
+    ESP_LOGI(TAG, "Malmodus-Seite: /mal");
+  }
 }
 
 bool IDotMatrix::parse_mac_(const std::string &in, uint64_t *out) {
@@ -263,7 +274,11 @@ void IDotMatrix::loop() {
     this->queue_.clear();
     this->enqueue_raw_(command_(0x07, 0x01, {static_cast<uint8_t>(this->screen_ ? 1 : 0)}));
     this->enqueue_raw_(command_(0x04, 0x80, {this->brightness_}));
-    if (this->render_mode_ == 1) {
+    if (this->mal_active_ && this->mal_valid_) {
+      this->pixel_wanted_valid_ = false;
+      this->pixel_enter_();
+      this->mal_wanted_ = true;
+    } else if (this->render_mode_ == 1) {
       this->pixel_enter_();
       if (!this->text_.empty())
         this->pixel_queue_update_(this->text_);
@@ -283,6 +298,17 @@ void IDotMatrix::loop() {
       this->pixel_clear_enqueue_();
     const uint32_t changed = this->pixel_diff_enqueue_();
     ESP_LOGI(TAG, "Pixelbild: %u Pixel geändert, %u Schreibvorgänge in der Warteschlange", changed,
+             static_cast<unsigned>(this->queue_.size()));
+  }
+
+  // Malmodus: gemaltes Bild zeichnen, sobald die Warteschlange abgearbeitet ist
+  if (this->mal_active_ && this->mal_wanted_ && this->resend_ && this->queue_.empty()) {
+    this->mal_wanted_ = false;
+    this->pixel_render_bitmap_();
+    if (!this->frame_valid_)
+      this->pixel_clear_enqueue_();
+    const uint32_t changed = this->pixel_diff_enqueue_();
+    ESP_LOGI(TAG, "Malbild: %u Pixel geändert, %u Schreibvorgänge in der Warteschlange", changed,
              static_cast<unsigned>(this->queue_.size()));
   }
 
@@ -325,8 +351,12 @@ void IDotMatrix::set_color(uint8_t r, uint8_t g, uint8_t b) {
   this->r_ = r;
   this->g_ = g;
   this->b_ = b;
-  if (changed && this->render_mode_ == 1 && this->connected_)
-    this->pixel_queue_update_(this->text_);
+  if (changed && this->connected_) {
+    if (this->mal_active_)
+      this->mal_wanted_ = true;  // Malbild in der neuen Farbe neu zeichnen
+    else if (this->render_mode_ == 1)
+      this->pixel_queue_update_(this->text_);
+  }
 }
 
 void IDotMatrix::set_screen(bool on) {
@@ -351,6 +381,9 @@ void IDotMatrix::set_brightness(float percent) {
 void IDotMatrix::set_text(const std::string &text) {
   this->text_ = sanitize_(text);
   ESP_LOGI(TAG, "Text anzeigen (%u Zeichen): '%s'", this->text_.size(), this->text_.c_str());
+  // Ein neuer Text beendet den Malmodus (der Text soll sichtbar sein).
+  this->mal_active_ = false;
+  this->mal_wanted_ = false;
   if (!this->connected_)
     return;
   if (this->render_mode_ == 1) {
@@ -358,6 +391,12 @@ void IDotMatrix::set_text(const std::string &text) {
     return;
   }
   this->queue_.clear();  // alte, halb gesendete Texte verwerfen
+  if (this->canvas_) {
+    // Panel steckt noch im Zeichenmodus (z. B. aus dem Malmodus): erst raus,
+    // pixel_leave_ schickt dabei gleich den neuen Text hinterher.
+    this->pixel_leave_();
+    return;
+  }
   this->enqueue_raw_(this->build_text_packet_(this->text_));
 }
 
@@ -409,6 +448,8 @@ void IDotMatrix::set_render_mode_index(uint8_t index) {
     return;
   this->queue_.clear();
   this->pixel_wanted_valid_ = false;
+  this->mal_active_ = false;
+  this->mal_wanted_ = false;
   if (index == 1) {
     this->pixel_enter_();
     if (!this->text_.empty())
@@ -702,14 +743,92 @@ uint32_t IDotMatrix::pixel_diff_enqueue_() {
 
 void IDotMatrix::pixel_enter_() {
   this->enqueue_raw_(command_(0x04, 0x01, {0x01}));  // Zeichenmodus betreten
+  this->canvas_ = true;
   this->pixel_clear_enqueue_();
 }
 
 void IDotMatrix::pixel_leave_() {
   this->enqueue_raw_(command_(0x04, 0x01, {0x00}));  // Zeichenmodus verlassen
+  this->canvas_ = false;
   this->frame_valid_ = false;
   if (!this->text_.empty())
     this->enqueue_raw_(this->build_text_packet_(this->text_));
+}
+
+// ---------------------------------------------------------------------------
+// Malmodus: 32x32-Bild vom Browser (/mal/set) aufs Panel
+// ---------------------------------------------------------------------------
+
+void IDotMatrix::pixel_render_bitmap_() {
+  memset(this->target_, 0, sizeof(this->target_));
+  const uint8_t r = this->r_, g = this->g_, b = this->b_;
+  for (uint16_t p = 0; p < 1024; p++) {
+    if (!((this->mal_bits_[p >> 3] >> (p & 7)) & 0x01))
+      continue;
+    const size_t o = static_cast<size_t>(p) * 3;
+    this->target_[o] = r;
+    this->target_[o + 1] = g;
+    this->target_[o + 2] = b;
+  }
+}
+
+void IDotMatrix::apply_bitmap_(const uint8_t *bits, bool has_col, uint8_t r, uint8_t g, uint8_t b) {
+  memcpy(this->mal_bits_, bits, sizeof(this->mal_bits_));
+  this->mal_valid_ = true;
+  this->mal_active_ = true;
+  this->pixel_wanted_valid_ = false;  // gemaltes Bild schlaegt alten Pixel-Text
+  if (has_col)
+    this->set_color(r, g, b);
+  this->mal_wanted_ = true;
+  ESP_LOGI(TAG, "Malbild empfangen (%s)", has_col ? "mit Farbe" : "Farbe wie eingestellt");
+  if (this->connected_ && !this->canvas_)
+    this->pixel_enter_();  // Zeichenmodus betreten, danach zeichnet loop() das Bild
+}
+
+bool IDotMatrix::canHandle(AsyncWebServerRequest *request) const {
+  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
+  const auto url = request->url_to(url_buf);
+  return url == "/mal" || url == "/mal/set" || url == "/mal/status";
+}
+
+void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
+  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
+  const auto url = request->url_to(url_buf);
+
+  if (url == "/mal") {
+    request->send(request->beginResponse(200, "text/html; charset=utf-8",
+                                         reinterpret_cast<const uint8_t *>(MALMODUS_HTML), MALMODUS_HTML_SIZE));
+    return;
+  }
+  if (url == "/mal/status") {
+    request->send(200, "text/plain", this->connected_ ? "1" : "0");
+    return;
+  }
+  if (url == "/mal/set") {
+    if (!request->hasArg("v")) {
+      request->send(400, "text/plain", "Bilddaten fehlen");
+      return;
+    }
+    uint8_t bits[128];
+    if (base64_decode(request->arg("v"), bits, sizeof(bits)) != sizeof(bits)) {
+      request->send(400, "text/plain", "Bilddaten unlesbar (erwartet 128 Byte, Base64)");
+      return;
+    }
+    const bool has_col = request->hasArg("r") && request->hasArg("g") && request->hasArg("b");
+    uint8_t r = 255, g = 255, b = 255;
+    if (has_col) {
+      r = static_cast<uint8_t>(strtol(request->arg("r").c_str(), nullptr, 10) & 0xFF);
+      g = static_cast<uint8_t>(strtol(request->arg("g").c_str(), nullptr, 10) & 0xFF);
+      b = static_cast<uint8_t>(strtol(request->arg("b").c_str(), nullptr, 10) & 0xFF);
+    }
+    // Der Handler laeuft im HTTP-Task: Puffer kopieren und im Hauptloop anwenden.
+    std::array<uint8_t, 128> copy;
+    memcpy(copy.data(), bits, sizeof(bits));
+    this->defer([this, copy, has_col, r, g, b]() { this->apply_bitmap_(copy.data(), has_col, r, g, b); });
+    request->send(200, "text/plain", "ok");
+    return;
+  }
+  request->send(404);
 }
 
 // ---------------------------------------------------------------------------

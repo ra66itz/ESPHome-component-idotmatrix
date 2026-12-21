@@ -31,6 +31,7 @@
 #include "esphome/components/select/select.h"
 #include "esphome/components/switch/switch.h"
 #include "esphome/components/text/text.h"
+#include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/core/component.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
@@ -52,7 +53,8 @@ class MacAddressText : public text::Text, public Parented<IDotMatrix> {
   void control(const std::string &value) override;
 };
 
-class IDotMatrix : public Component, public ble_client::BLEClientNode, public light::LightOutput {
+class IDotMatrix : public Component, public ble_client::BLEClientNode, public light::LightOutput,
+                   public AsyncWebHandler {
  public:
   void setup() override;
   void loop() override;
@@ -94,6 +96,11 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   uint64_t panel_mac() const { return this->panel_mac_; }
   void set_mac_text(MacAddressText *t) { this->mac_text_ = t; }
 
+  // Malmodus: eigene Seite /mal + Bild-Uebertragung /mal/set (Base64, 32x32, 1 Bit je Pixel)
+  void set_web_server_base(web_server_base::WebServerBase *base) { this->web_base_ = base; }
+  bool canHandle(AsyncWebServerRequest *request) const override;
+  void handleRequest(AsyncWebServerRequest *request) override;
+
   // light
   light::LightTraits get_traits() override;
   void write_state(light::LightState *state) override;
@@ -122,6 +129,9 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   uint32_t pixel_diff_enqueue_();
   size_t pixel_max_pixels_() const;
   void pixel_enqueue_pixels_(uint8_t r, uint8_t g, uint8_t b, const std::vector<uint8_t> &coords);
+  void pixel_render_bitmap_();
+  void apply_bitmap_(const uint8_t *bits, bool has_col, uint8_t r, uint8_t g, uint8_t b);
+  web_server_base::WebServerBase *web_base_{nullptr};
 
   uint16_t handle_{0};
   bool connected_{false};
@@ -150,6 +160,12 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   uint8_t frame_[32 * 32 * 3];   // Bildstand auf dem Panel
   uint8_t target_[32 * 32 * 3];  // naechstes Bild
   bool frame_valid_{false};
+  // Malmodus: 32x32-Bitbild (1024 Bit = 128 Byte), wird in der Panel-Farbe gezeichnet
+  uint8_t mal_bits_[128]{};
+  bool mal_valid_{false};
+  bool mal_active_{false};
+  bool mal_wanted_{false};
+  bool canvas_{false};  // Zeichenmodus des Panels ist betreten
   std::string pixel_wanted_;
   bool pixel_wanted_valid_{false};
   bool mode_sel_synced_{false};

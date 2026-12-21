@@ -135,6 +135,23 @@ Limits/notes: text colour is the current light colour (`Farbe`), the panel's `Fa
 `Schriftart`, `Schriftgröße`, `Textmodus` and `Tempo` settings do not apply in this mode; the font
 is upper-case-only; texts longer than 30 characters are clipped after five lines (no scrolling).
 
+### Drawing mode (`/mal`)
+
+Open `http://idotmatrix-panel-xxxx.local/mal` (the device's own HTTP server, same port as the web
+UI): a 32x32 canvas with pen, eraser, bucket fill, undo, clear, eight colours plus a custom colour
+and two stamp buttons (heart, smiley). Every stroke is sent as soon as you lift the finger/mouse;
+the image is redrawn on the panel in the selected colour, again differentially through the same
+`05 01` pixel commands as Pixel-Text mode. A new `Text` value, a different `Anzeigemodus` or
+picking `Klassisch` ends the drawing mode; picking a colour later repaints the drawing in that
+colour.
+
+Wire format of the upload (no extra entity, no MQTT): `POST /mal/set?v=<base64>&r=<0-255>&g=…&b=…`.
+`v` is 128 bytes = 1024 bits, one bit per pixel (`byte = p >> 3`, `bit = 1 << (p & 7)`, `p = y*32+x`),
+base64url-encoded without padding (171 characters); `r`/`g`/`b` are optional and set the drawing
+colour (the light colour, like `Farbe`). `GET /mal/status` returns `1` when the panel's BLE link is
+up, else `0`. The image survives a text-less reconnect: after reconnecting the component re-enters
+drawing mode and sends the stored bitmap again.
+
 ## Installation
 
 ### Option A: Web installer in the browser (no toolchain)
