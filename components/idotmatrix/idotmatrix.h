@@ -122,6 +122,10 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   // Pixel-Text-Modus: 32x32-Bild auf dem ESP32, nur geaenderte Pixel senden
   const uint8_t *pixel_glyph_(char c) const;
   void pixel_render_(const std::string &text);
+  void pixel_render_fx_();
+  void pixel_commit_();
+  void pixel_draw_line_(const std::string &line, int16_t x0, int16_t y0, uint8_t r, uint8_t g, uint8_t b);
+  void pump_pixel_fx_();
   void pixel_queue_update_(const std::string &text);
   void pixel_enter_();
   void pixel_leave_();
@@ -179,6 +183,14 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   uint32_t anim_last_ms_{0};
   std::string pixel_wanted_;
   bool pixel_wanted_valid_{false};
+  // Pixel-Text-Animation (Textmodus 1..6: Laufschrift, rueckwaerts, hoch, runter,
+  // blinken, pulsieren). Der Text wird in Zeilen umbrochen (pixel_lines_) und pro
+  // Takt neu in target_ gezeichnet; pixel_fx_pos_ ist der Versatz in Pixeln.
+  std::vector<std::string> pixel_lines_;
+  std::string pixel_flat_;
+  int16_t pixel_fx_pos_{0};
+  uint32_t pixel_fx_last_ms_{0};
+  bool pixel_fx_blink_{false};
   bool mode_sel_synced_{false};
   bool color_sel_synced_{false};
   bool font_sel_synced_{false};

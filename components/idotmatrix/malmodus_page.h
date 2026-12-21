@@ -1,13 +1,13 @@
 #pragma once
 
-// Malmodus-Seite: 32x32-Pixel selbst malen, mehrere Bilder als Animation
-// anlegen und ans Panel schicken. Wird vom idotmatrix-Component unter /mal
-// ausgeliefert (siehe handleRequest). Reines HTML/CSS/JS, keine externen
-// Abhaengigkeiten, laeuft offline am Geraet.
-//
-// Geisterbilder (Onion Skin) wie in Piskel: voriges und naechstes Bild werden
-// zu einem Umriss verschmolzen und mit 25 % Deckkraft unter dem aktuellen Bild
-// gezeichnet (Piskel: OnionSkinRenderer mischt beide Nachbarn, CSS 0.2).
+// Panel-App: zwei Tabs auf einer Seite unter /mal (auch /app):
+//   "Text"      - Text, Farbe, Anzeigemodus (klassisch / Pixel-Text 3x5),
+//                 Textmodus (fest, Laufschrift, senkrecht, blinken, pulsieren),
+//                 Tempo, Helligkeit  -> POST /api/text, /api/bright
+//   "Animation" - 32x32-Bild malen, bis zu 16 Bilder als Animation, Geisterbild
+//                 (Onion Skin) wie in Piskel -> POST /mal/frame, /mal/anim
+// Zustand holt die Seite von GET /api/state (Zeilen key=value).
+// Reines HTML/CSS/JS, keine externen Abhaengigkeiten, laeuft offline am Geraet.
 
 #include <cstddef>
 
@@ -16,7 +16,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Malmodus &middot; iDotMatrix Panel</title>
+<title>Panel-App &middot; iDotMatrix</title>
 <style>
   :root {
     --gruen: #2ea043;
@@ -35,17 +35,44 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     color: var(--text);
     line-height: 1.45;
   }
-  header { background: #0d1117; color: #e6edf3; padding: 16px 20px; }
-  header .innen { max-width: 600px; margin: 0 auto; display: flex; align-items: baseline; gap: 12px; }
+  header { background: #0d1117; color: #e6edf3; padding: 14px 20px 0; }
+  header .innen { max-width: 600px; margin: 0 auto; }
+  header .kopf { display: flex; align-items: baseline; gap: 12px; }
   header h1 { margin: 0; font-size: 21px; }
   header a { color: #9da7b3; font-size: 14px; }
+  .tabs { display: flex; gap: 4px; margin-top: 12px; }
+  .tab {
+    font: inherit;
+    font-size: 15px;
+    padding: 9px 18px;
+    border: 0;
+    border-radius: 8px 8px 0 0;
+    background: #21262d;
+    color: #c4cdd5;
+    cursor: pointer;
+  }
+  .tab.aktiv { background: var(--hintergrund); color: var(--text); font-weight: 600; }
   main { max-width: 600px; margin: 0 auto; padding: 16px 16px 48px; }
   .karte {
     background: var(--karte);
     border: 1px solid var(--linie);
-    border-radius: 10px;
+    border-radius: 0 10px 10px 10px;
     padding: 16px;
   }
+  .versteckt { display: none; }
+  .feld { margin-bottom: 14px; }
+  .feld label.titel { display: block; font-size: 13px; color: var(--grau); margin-bottom: 4px; }
+  textarea, select {
+    width: 100%;
+    font: inherit;
+    font-size: 15px;
+    padding: 8px 10px;
+    border: 1px solid var(--linie);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--text);
+  }
+  textarea { resize: vertical; min-height: 58px; }
   .brett-rahmen {
     position: relative;
     width: 100%;
@@ -78,7 +105,6 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   button:hover { border-color: #afb8c1; }
   button.aktiv { background: var(--gruen); border-color: var(--gruen-dunkel); color: #fff; font-weight: 600; }
   button:disabled { opacity: 0.45; cursor: default; }
-  .farben { justify-content: center; }
   .farbe {
     width: 28px; height: 28px;
     padding: 0;
@@ -87,8 +113,9 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   }
   .farbe.aktiv { border-color: #1f2328; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--gruen); }
   input[type=color] { width: 34px; height: 30px; padding: 0; border: 1px solid var(--linie); border-radius: 6px; background: #fff; }
-  input[type=range] { width: 130px; accent-color: var(--gruen); }
-  .fps { font-size: 14px; color: var(--grau); min-width: 82px; }
+  input[type=range] { width: 100%; accent-color: var(--gruen); }
+  .regler { display: flex; align-items: center; gap: 10px; }
+  .regler span { min-width: 82px; font-size: 14px; color: var(--grau); text-align: right; }
   .streifen {
     display: flex;
     flex-wrap: wrap;
@@ -124,6 +151,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     color: var(--grau);
     margin-top: 14px;
     min-height: 22px;
+    flex-wrap: wrap;
   }
   .punkt {
     width: 9px; height: 9px; border-radius: 50%;
@@ -134,50 +162,137 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   .melde { margin-left: auto; }
   .melde.fehler { color: #cf222e; }
   .melde.ok { color: var(--gruen-dunkel); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .chip {
+    font-size: 12px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #eef1f4;
+    color: #424a53;
+    border: 1px solid var(--linie);
+  }
+  .chip.an { background: #dafbe1; border-color: #aceebb; color: var(--gruen-dunkel); }
+  option:disabled { color: #9aa2ab; }
   .hinweis { font-size: 13px; color: var(--grau); margin: 10px 0 0; text-align: center; }
+  .fps { font-size: 14px; color: var(--grau); min-width: 82px; }
 </style>
 </head>
 <body>
 <header>
   <div class="innen">
-    <h1>Malmodus</h1>
-    <a href="/">&larr; Ger&auml;teseite</a>
+    <div class="kopf">
+      <h1>Panel</h1>
+      <a href="/">&larr; Ger&auml;teseite</a>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab aktiv" id="tab-text" role="tab">Text</button>
+      <button class="tab" id="tab-anim" role="tab">Animation</button>
+    </div>
   </div>
 </header>
 <main>
   <div class="karte">
-    <div class="brett-rahmen">
-      <canvas id="brett" width="32" height="32" aria-label="32 mal 32 Malfl&auml;che"></canvas>
+
+    <!-- ===================== Tab Text ===================== -->
+    <div id="panel-text">
+      <div class="feld">
+        <label class="titel" for="eingabe">Text</label>
+        <textarea id="eingabe" maxlength="200" placeholder="Text eingeben &hellip;" autocomplete="off"></textarea>
+      </div>
+
+      <div class="feld">
+        <label class="titel">Farbe</label>
+        <div class="zeile" id="farben-text" style="margin-top:0;justify-content:center"></div>
+      </div>
+
+      <div class="feld">
+        <label class="titel" for="render">Anzeigemodus</label>
+        <select id="render">
+          <option value="0">Klassisch (Panel-Text, gro&szlig;e Schrift)</option>
+          <option value="1">Pixel-Text (3&times;5, kleine Schrift)</option>
+        </select>
+      </div>
+
+      <div class="feld">
+        <label class="titel" for="tmode">Textmodus</label>
+        <select id="tmode">
+          <option value="0">Feststehend</option>
+          <option value="1">Laufschrift (rechts &rarr; links)</option>
+          <option value="2">Laufschrift r&uuml;ckw&auml;rts</option>
+          <option value="3">Senkrecht hoch</option>
+          <option value="4">Senkrecht runter</option>
+          <option value="5">Blinken</option>
+          <option value="6">Pulsieren</option>
+          <option value="7">Tetris (nur klassisch)</option>
+          <option value="8">F&uuml;llen (nur klassisch)</option>
+        </select>
+        <p class="hinweis" style="text-align:left; margin-top:6px" id="tmode-hinweis"></p>
+      </div>
+
+      <div class="feld">
+        <label class="titel" for="speed">Tempo</label>
+        <div class="regler">
+          <input id="speed" type="range" min="0" max="100" value="70">
+          <span id="speed-anzeige">70</span>
+        </div>
+      </div>
+
+      <div class="feld">
+        <label class="titel" for="bright">Helligkeit</label>
+        <div class="regler">
+          <input id="bright" type="range" min="5" max="100" value="100">
+          <span id="bright-anzeige">100 %</span>
+        </div>
+      </div>
+
+      <div class="zeile tools">
+        <button id="text-zeigen" class="aktiv">Anzeigen</button>
+      </div>
     </div>
 
-    <div class="zeile tools">
-      <button id="t-stift" class="aktiv" title="Pixel setzen">Stift</button>
-      <button id="t-radierer" title="Pixel l&ouml;schen">Radierer</button>
-      <button id="t-eimer" title="Fl&auml;che f&uuml;llen">Eimer</button>
-      <button id="r-undo" title="Letzten Schritt zur&uuml;ck">R&uuml;ckg&auml;ngig</button>
-      <button id="leeren" title="Aktuelles Bild leeren">Leeren</button>
+    <!-- ===================== Tab Animation ===================== -->
+    <div id="panel-anim" class="versteckt">
+      <div class="brett-rahmen">
+        <canvas id="brett" width="32" height="32" aria-label="32 mal 32 Malfl&auml;che"></canvas>
+      </div>
+
+      <div class="zeile tools">
+        <button id="t-stift" class="aktiv" title="Pixel setzen">Stift</button>
+        <button id="t-radierer" title="Pixel l&ouml;schen">Radierer</button>
+        <button id="t-eimer" title="Fl&auml;che f&uuml;llen">Eimer</button>
+        <button id="r-undo" title="Letzten Schritt zur&uuml;ck">R&uuml;ckg&auml;ngig</button>
+        <button id="leeren" title="Aktuelles Bild leeren">Leeren</button>
+      </div>
+
+      <div class="zeile" id="farben" style="justify-content:center"></div>
+
+      <div class="zeile tools">
+        <button id="vorlage-herz" title="Herz ins aktuelle Bild">Herz</button>
+        <button id="vorlage-smiley" title="Smiley ins aktuelle Bild">Smiley</button>
+      </div>
+
+      <div class="zeile tools">
+        <button id="play" title="Alle Bilder als Animation zeigen">&#9654; Abspielen</button>
+        <input id="fps" type="range" min="1" max="20" value="8" style="width:130px" aria-label="Bilder pro Sekunde">
+        <span class="fps" id="fps-anzeige">8 Bilder/s</span>
+      </div>
+
+      <div class="streifen" id="streifen"></div>
+
+      <div class="zeile tools">
+        <button id="neu" title="Leeres Bild dahinter einf&uuml;gen">+ Neues Bild</button>
+        <button id="kopie" title="Aktuelles Bild als n&auml;chstes Bild kopieren">Bild kopieren</button>
+        <button id="weg" title="Aktuelles Bild l&ouml;schen">Bild l&ouml;schen</button>
+        <button id="geister" class="aktiv" title="Voriges und n&auml;chstes Bild blass einblenden (Onion Skin)">Geisterbilder</button>
+      </div>
+
+      <p class="hinweis" id="anim-hinweis"></p>
     </div>
 
-    <div class="zeile farben" id="farben"></div>
-
-    <div class="zeile tools">
-      <button id="vorlage-herz" title="Herz ins aktuelle Bild">Herz</button>
-      <button id="vorlage-smiley" title="Smiley ins aktuelle Bild">Smiley</button>
-    </div>
-
-    <div class="zeile tools">
-      <button id="play" title="Alle Bilder als Animation zeigen">&#9654; Abspielen</button>
-      <input id="fps" type="range" min="1" max="20" value="8" aria-label="Bilder pro Sekunde">
-      <span class="fps" id="fps-anzeige">8 Bilder/s</span>
-    </div>
-
-    <div class="streifen" id="streifen"></div>
-
-    <div class="zeile tools">
-      <button id="neu" title="Leeres Bild dahinter einf&uuml;gen">+ Neues Bild</button>
-      <button id="kopie" title="Aktuelles Bild als n&auml;chstes Bild kopieren">Bild kopieren</button>
-      <button id="weg" title="Aktuelles Bild l&ouml;schen">Bild l&ouml;schen</button>
-      <button id="geister" class="aktiv" title="Voriges und n&auml;chstes Bild blass einblenden (Onion Skin)">Geisterbilder</button>
+    <div class="chips" aria-live="polite">
+      <span class="chip" id="chip-geraet">Ger&auml;t: ?</span>
+      <span class="chip" id="chip-modus">Anzeige: ?</span>
+      <span class="chip" id="chip-lauf">Zustand: ?</span>
     </div>
 
     <div class="status">
@@ -185,44 +300,136 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
       <span id="verbindung">Verbinde &hellip;</span>
       <span class="melde" id="melde"></span>
     </div>
-    <p class="hinweis">Bild antippen wechselt das Bild. <b>Geisterbilder</b> zeigen das vorige und das n&auml;chste Bild
-      blass darunter &ndash; wie die Zwiebelhaut (Onion Skin) in Piskel. Bis zu 16 Bilder, 1&ndash;20 Bilder/s.</p>
   </div>
 </main>
 <script>
 (() => {
   const N = 32, PIX = N * N, MAXF = 16;
-  const brett = document.getElementById("brett");
+  const $ = (id) => document.getElementById(id);
+  const brett = $("brett");
   const ctx = brett.getContext("2d");
-  const punkt = document.getElementById("punkt");
-  const verbindung = document.getElementById("verbindung");
-  const melde = document.getElementById("melde");
-  const streifen = document.getElementById("streifen");
-  const knopfPlay = document.getElementById("play");
-  const schieberFps = document.getElementById("fps");
-  const anzeigeFps = document.getElementById("fps-anzeige");
-  const knopfGeister = document.getElementById("geister");
+  const punkt = $("punkt");
+  const verbindung = $("verbindung");
+  const melde = $("melde");
+  const streifen = $("streifen");
+  const knopfPlay = $("play");
+  const schieberFps = $("fps");
+  const anzeigeFps = $("fps-anzeige");
+  const knopfGeister = $("geister");
+  const eingabe = $("eingabe");
+  const selRender = $("render");
+  const selMode = $("tmode");
+  const schieberSpeed = $("speed");
+  const anzeigeSpeed = $("speed-anzeige");
+  const schieberBright = $("bright");
+  const anzeigeBright = $("bright-anzeige");
 
-  let frames = [new Uint8Array(PIX)];   // je Bild 1024 Pixel (0 = aus, 1 = an)
-  let cur = 0;
+  // ---------- gemeinsamer Zustand ----------
   let farbe = "#ffffff";
+  let sendeTimer = null;
+  let textTimer = null;
+  let dirty = new Set([0]);
+  let formGefuellt = false;
+  let hatGespeichert = false;
+
+  // ---------- Animation ----------
+  let frames = [new Uint8Array(PIX)];
+  let cur = 0;
   let werkzeug = "stift";
   let zieht = false;
   let letzteZelle = null;
   let undo = [];
-  let sendeTimer = null;
-  let dirty = new Set([0]);
   let fps = 8;
   let playing = false;
   let geister = true;
   let vorschauIdx = 0;
   let vorschauTimer = null;
 
+  // ---------- Tabs ----------
+  function zeigeTab(an) {
+    const textAktiv = an === "text";
+    $("tab-text").classList.toggle("aktiv", textAktiv);
+    $("tab-anim").classList.toggle("aktiv", !textAktiv);
+    $("panel-text").classList.toggle("versteckt", !textAktiv);
+    $("panel-anim").classList.toggle("versteckt", textAktiv);
+  }
+  $("tab-text").onclick = () => zeigeTab("text");
+  $("tab-anim").onclick = () => zeigeTab("anim");
+
   function farbeRgb(hex) {
     const n = parseInt(hex.slice(1), 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
+  function melden(text, klasse) {
+    melde.textContent = text;
+    melde.className = "melde" + (klasse ? " " + klasse : "");
+  }
+
+  // ---------- Farbpalette (gleiche Farbe fuer Text und Animation) ----------
+  const palettenFarben = ["#ffffff", "#ff3b30", "#ff9500", "#ffd60a", "#34c759", "#00e5ff", "#0a84ff", "#bf5af2"];
+  function baueFarben(box) {
+    palettenFarben.forEach((hex) => {
+      const b = document.createElement("button");
+      b.className = "farbe";
+      b.style.background = hex;
+      b.dataset.farbe = hex;
+      b.title = hex;
+      b.onclick = () => waehleFarbe(hex);
+      box.appendChild(b);
+    });
+    const eigenes = document.createElement("input");
+    eigenes.type = "color";
+    eigenes.value = "#ffffff";
+    eigenes.title = "Eigene Farbe";
+    eigenes.addEventListener("change", () => waehleFarbe(eigenes.value));
+    box.appendChild(eigenes);
+  }
+  baueFarben($("farben"));
+  baueFarben($("farben-text"));
+
+  function waehleFarbe(hex) {
+    farbe = hex;
+    document.querySelectorAll(".farbe").forEach((b) => b.classList.toggle("aktiv", b.dataset.farbe === hex));
+    speichern();
+    if (!$("panel-anim").classList.contains("versteckt")) {
+      malen();
+      zeichneStreifen();
+    }
+    sendeSpaeter();
+  }
+
+  // ---------- Text-Tab ----------
+  function ausModeHinweis() {
+    const pixel = selRender.value === "1";
+    [7, 8].forEach((i) => { selMode.options[i].disabled = pixel; });
+    if (pixel && (selMode.value === "7" || selMode.value === "8")) selMode.value = "0";
+    $("tmode-hinweis").textContent = pixel
+      ? "Pixel-Text (3\u00d75): Laufschrift, r\u00fcckw\u00e4rts, senkrecht, Blinken, Pulsieren \u2013 zeichnet das Ger\u00e4t Bild f\u00fcr Bild. Tetris/F\u00fcllen und Schriftart/-gr\u00f6\u00dfe gehen nur klassisch."
+      : "Klassisch: alle neun Textmodi (auch Tetris/F\u00fcllen) macht das Panel selbst. Tempo und Farbe wirken.";
+  }
+
+  function textSendeSpaeter() {
+    if (textTimer) clearTimeout(textTimer);
+    textTimer = setTimeout(() => { textTimer = null; sendeJetzt(); }, 350);
+  }
+  eingabe.addEventListener("input", () => { speichern(); textSendeSpaeter(); });
+  selRender.addEventListener("change", () => { ausModeHinweis(); speichern(); textSendeSpaeter(); });
+  selMode.addEventListener("change", () => { speichern(); textSendeSpaeter(); });
+  schieberSpeed.addEventListener("input", () => {
+    anzeigeSpeed.textContent = schieberSpeed.value;
+    speichern();
+    textSendeSpaeter();
+  });
+  schieberBright.addEventListener("input", () => {
+    const v = parseInt(schieberBright.value, 10) || 100;
+    anzeigeBright.textContent = v + " %";
+    speichern();
+    fetch("/api/bright?b=" + v, { method: "POST" }).catch(() => {});
+  });
+  $("text-zeigen").onclick = () => sendeJetzt();
+
+  // ---------- Animation: Zeichnen ----------
   function zeichnePixel(f, alpha) {
     ctx.globalAlpha = alpha;
     ctx.fillStyle = farbe;
@@ -242,7 +449,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
       return;
     }
     if (geister) {
-      // Voriges und naechstes Bild zu einem Geisterbild verschmolzen (wie Piskel)
+      // Voriges und naechstes Bild zu einem Geist verschmolzen (wie Piskel)
       const vor = cur > 0 ? frames[cur - 1] : null;
       const nach = cur + 1 < frames.length ? frames[cur + 1] : null;
       if (vor || nach) {
@@ -265,7 +472,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   function merken() {
     undo.push({ frames: frames.map((f) => f.slice()), cur: cur });
     if (undo.length > 20) undo.shift();
-    document.getElementById("r-undo").disabled = false;
+    $("r-undo").disabled = false;
   }
 
   function linie(f, a, b, wert) {
@@ -337,69 +544,37 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
 
   function waehleWerkzeug(w) {
     werkzeug = w;
-    document.getElementById("t-stift").classList.toggle("aktiv", w === "stift");
-    document.getElementById("t-radierer").classList.toggle("aktiv", w === "radierer");
-    document.getElementById("t-eimer").classList.toggle("aktiv", w === "eimer");
+    $("t-stift").classList.toggle("aktiv", w === "stift");
+    $("t-radierer").classList.toggle("aktiv", w === "radierer");
+    $("t-eimer").classList.toggle("aktiv", w === "eimer");
   }
-  document.getElementById("t-stift").onclick = () => waehleWerkzeug("stift");
-  document.getElementById("t-radierer").onclick = () => waehleWerkzeug("radierer");
-  document.getElementById("t-eimer").onclick = () => waehleWerkzeug("eimer");
+  $("t-stift").onclick = () => waehleWerkzeug("stift");
+  $("t-radierer").onclick = () => waehleWerkzeug("radierer");
+  $("t-eimer").onclick = () => waehleWerkzeug("eimer");
 
-  document.getElementById("r-undo").onclick = () => {
+  $("r-undo").onclick = () => {
     if (!undo.length) return;
     const s = undo.pop();
     frames = s.frames;
     cur = Math.min(s.cur, frames.length - 1);
-    document.getElementById("r-undo").disabled = undo.length === 0;
+    $("r-undo").disabled = undo.length === 0;
     alleDirty();
     speichern();
     malen();
     zeichneStreifen();
     sendeSpaeter();
   };
-  document.getElementById("leeren").onclick = () => {
+  $("leeren").onclick = () => {
     merken();
     frames[cur] = new Uint8Array(PIX);
     bildGeaendert();
   };
-
-  // Farbpalette: helle Toene, damit es auf dem dunklen Panel leuchtet
-  const palettenFarben = ["#ffffff", "#ff3b30", "#ff9500", "#ffd60a", "#34c759", "#00e5ff", "#0a84ff", "#bf5af2"];
-  const farbenBox = document.getElementById("farben");
-  function waehleFarbe(hex) {
-    farbe = hex;
-    document.querySelectorAll(".farbe").forEach((b) => b.classList.toggle("aktiv", b.dataset.farbe === hex));
-    speichern();
-    malen();
-    zeichneStreifen();
-    sendeSpaeter();
-  }
-  palettenFarben.forEach((hex) => {
-    const b = document.createElement("button");
-    b.className = "farbe";
-    b.style.background = hex;
-    b.dataset.farbe = hex;
-    b.title = hex;
-    b.onclick = () => waehleFarbe(hex);
-    farbenBox.appendChild(b);
-  });
-  const eigenes = document.createElement("input");
-  eigenes.type = "color";
-  eigenes.value = "#ffffff";
-  eigenes.title = "Eigene Farbe";
-  eigenes.addEventListener("change", () => {
-    document.querySelectorAll(".farbe").forEach((b) => b.classList.remove("aktiv"));
-    waehleFarbe(eigenes.value);
-  });
-  farbenBox.appendChild(eigenes);
-  document.querySelector('.farbe[data-farbe="#ffffff"]').classList.add("aktiv");
 
   // Vorlagen (ins aktuelle Bild)
   function setzeVorlage(nr) {
     merken();
     const f = new Uint8Array(PIX);
     if (nr === 1) {
-      // Herz: (x^2+y^2-1)^3 - x^2*y^3 <= 0
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
           const nx = (x - 15.5) / 11.5, ny = (15.5 - y) / 11.5;
@@ -408,7 +583,6 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
         }
       }
     } else {
-      // Smiley: Ring, Augen, Mund
       const setz = (x, y) => { if (x >= 0 && x < N && y >= 0 && y < N) f[Math.round(y) * N + Math.round(x)] = 1; };
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
@@ -423,12 +597,10 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     frames[cur] = f;
     bildGeaendert();
   }
-  document.getElementById("vorlage-herz").onclick = () => setzeVorlage(1);
-  document.getElementById("vorlage-smiley").onclick = () => setzeVorlage(2);
+  $("vorlage-herz").onclick = () => setzeVorlage(1);
+  $("vorlage-smiley").onclick = () => setzeVorlage(2);
 
-  // ------------------------------------------------------------------
-  // Animation: Bilder verwalten, abspielen, Geisterbild
-  // ------------------------------------------------------------------
+  // ---------- Animation: Bilder verwalten ----------
   function alleDirty() {
     dirty = new Set();
     for (let i = 0; i < frames.length; i++) dirty.add(i);
@@ -470,9 +642,16 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
       streifen.appendChild(b);
       zeichneBildMini(c, f);
     });
-    document.getElementById("neu").disabled = frames.length >= MAXF;
-    document.getElementById("kopie").disabled = frames.length >= MAXF;
-    document.getElementById("weg").disabled = frames.length <= 1;
+    $("neu").disabled = frames.length >= MAXF;
+    $("kopie").disabled = frames.length >= MAXF;
+    $("weg").disabled = frames.length <= 1;
+    const wenig = frames.length < 2;
+    knopfPlay.disabled = wenig;
+    schieberFps.disabled = wenig;
+    knopfGeister.disabled = wenig;
+    $("anim-hinweis").textContent = wenig
+      ? "Erst mit \u201e+ Neues Bild\u201c entsteht ein zweites Bild \u2013 dann gibt es Abspielen, Tempo und Geisterbilder."
+      : "Bild antippen wechselt das Bild. Geisterbilder zeigen das vorige/n\u00e4chste Bild blass darunter (Onion Skin wie in Piskel). 1\u201320 Bilder/s.";
   }
 
   function waehleBild(i) {
@@ -482,10 +661,10 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     speichern();
     malen();
     zeichneStreifen();
-    sendeSpaeter();   // Panel zeigt das gewaehlte Bild (play=0)
+    sendeSpaeter();
   }
 
-  document.getElementById("neu").onclick = () => {
+  $("neu").onclick = () => {
     if (frames.length >= MAXF) return;
     abspielen(false);
     merken();
@@ -497,7 +676,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     zeichneStreifen();
     sendeSpaeter();
   };
-  document.getElementById("kopie").onclick = () => {
+  $("kopie").onclick = () => {
     if (frames.length >= MAXF) return;
     abspielen(false);
     merken();
@@ -509,7 +688,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     zeichneStreifen();
     sendeSpaeter();
   };
-  document.getElementById("weg").onclick = () => {
+  $("weg").onclick = () => {
     if (frames.length <= 1) return;
     abspielen(false);
     merken();
@@ -541,7 +720,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   }
 
   function abspielen(an) {
-    if (an && frames.length < 2) return;    // fuer eine Animation braucht es zwei Bilder
+    if (an && frames.length < 2) return;
     if (playing === an) return;
     playing = an;
     knopfPlay.textContent = playing ? "\u23f8 Pause" : "\u25b6 Abspielen";
@@ -552,18 +731,15 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   }
   knopfPlay.onclick = () => abspielen(!playing);
 
-  schieberFps.oninput = () => {
+  schieberFps.addEventListener("input", () => {
     fps = Math.max(1, Math.min(20, parseInt(schieberFps.value, 10) || 8));
     anzeigeFps.textContent = fps + " Bilder/s";
     if (playing) starteVorschau();
     speichern();
     sendeSpaeter();
-  };
+  });
 
-  // ------------------------------------------------------------------
-  // Senden ans Panel
-  // ------------------------------------------------------------------
-  // Ein Bild (1024 Bit) -> 128 Byte -> URL-sicheres Base64 ohne Padding (171 Zeichen)
+  // ---------- Senden ----------
   function kodiere(f) {
     const bytes = new Uint8Array(128);
     for (let p = 0; p < PIX; p++) if (f[p]) bytes[p >> 3] |= 1 << (p & 7);
@@ -579,16 +755,22 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     return f;
   }
 
-  function melden(text, klasse) {
-    melde.textContent = text;
-    melde.className = "melde" + (klasse ? " " + klasse : "");
-  }
-
+  // Je nach sichtbarem Tab: Text-Einstellungen oder Animationsbilder schicken
   async function sendeJetzt() {
     if (sendeTimer) { clearTimeout(sendeTimer); sendeTimer = null; }
+    if (textTimer) { clearTimeout(textTimer); textTimer = null; }
     const [r, g, b] = farbeRgb(farbe);
     melden("Sende \u2026", "");
     try {
+      if (!$("panel-text").classList.contains("versteckt")) {
+        const antwort = await fetch("/api/text?t=" + encodeURIComponent(eingabe.value) +
+          "&render=" + selRender.value + "&mode=" + selMode.value + "&speed=" + schieberSpeed.value +
+          "&r=" + r + "&g=" + g + "&b=" + b, { method: "POST" });
+        if (!antwort.ok) throw new Error((await antwort.text()) || ("HTTP " + antwort.status));
+        melden("Gesendet", "ok");
+        holeStatus();
+        return;
+      }
       for (const i of [...dirty].sort((a, b2) => a - b2)) {
         if (i >= frames.length) { dirty.delete(i); continue; }
         const antwort = await fetch("/mal/frame?i=" + i + "&v=" + kodiere(frames[i]), { method: "POST" });
@@ -600,6 +782,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
         "&r=" + r + "&g=" + g + "&b=" + b, { method: "POST" });
       if (!antwort.ok) throw new Error((await antwort.text()) || ("HTTP " + antwort.status));
       melden(playing ? "Gesendet (spielt)" : "Gesendet", "ok");
+      holeStatus();
     } catch (fehler) {
       melden("Nicht gesendet: " + fehler.message, "fehler");
     }
@@ -609,58 +792,105 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
     sendeTimer = setTimeout(() => { sendeTimer = null; sendeJetzt(); }, 250);
   }
 
-  // ------------------------------------------------------------------
-  // Dauer-speichern im Browser (Bilder, Tempo, Geisterbild, Farbe)
-  // ------------------------------------------------------------------
-  const SPEICHER = "idotmatrix.mal.v2";
+  // ---------- Dauer-speichern im Browser ----------
+  const SPEICHER = "idotmatrix.app.v3";
   function speichern() {
     try {
       localStorage.setItem(SPEICHER, JSON.stringify({
-        frames: frames.map(kodiere), fps: fps, cur: cur, geister: geister, farbe: farbe
+        frames: frames.map(kodiere), fps: fps, cur: cur, geister: geister, farbe: farbe,
+        text: eingabe.value, render: selRender.value, mode: selMode.value, speed: schieberSpeed.value
       }));
     } catch (e) { /* privater Modus o. ae. */ }
   }
   function laden() {
     try {
       const d = JSON.parse(localStorage.getItem(SPEICHER));
-      if (!d || !Array.isArray(d.frames) || !d.frames.length) return false;
-      frames = d.frames.slice(0, MAXF).map(entpacke);
-      cur = Math.min(Math.max(0, d.cur | 0), frames.length - 1);
+      if (!d) return false;
+      if (Array.isArray(d.frames) && d.frames.length) {
+        frames = d.frames.slice(0, MAXF).map(entpacke);
+        cur = Math.min(Math.max(0, d.cur | 0), frames.length - 1);
+      }
       fps = Math.min(20, Math.max(1, d.fps | 0 || 8));
       geister = d.geister !== false;
       if (/^#[0-9a-fA-F]{6}$/.test(d.farbe || "")) farbe = d.farbe;
+      if (typeof d.text === "string") eingabe.value = d.text;
+      if (d.render === "0" || d.render === "1") selRender.value = d.render;
+      if (d.mode !== undefined && +d.mode >= 0 && +d.mode <= 8) selMode.value = String(+d.mode);
+      if (d.speed !== undefined) schieberSpeed.value = String(Math.max(0, Math.min(100, +d.speed || 0)));
       return true;
     } catch (e) { return false; }
   }
 
-  // Verbindungsanzeige (Panel-BLE-Link, alle 2,5 s)
+  // ---------- Zustand vom Geraet ----------
   async function holeStatus() {
     try {
-      const r = await fetch("/mal/status");
-      const felder = (await r.text()).trim().split(/\s+/);
-      const an = felder[0] === "1";
+      const r = await fetch("/api/state");
+      const z = {};
+      (await r.text()).split("\n").forEach((zeile) => {
+        const i = zeile.indexOf("=");
+        if (i > 0) z[zeile.slice(0, i)] = zeile.slice(i + 1);
+      });
+      const an = z.conn === "1";
       punkt.classList.toggle("ok", an);
-      let text = an ? "Panel verbunden" : "Panel nicht verbunden (Bild wird gesendet, sobald es da ist)";
-      if (an && felder[1] === "1") {
-        text += " \u2013 spielt " + (felder[3] || "?") + " Bilder/s (" + (+felder[2] + 1) + "/" + (felder[4] || "?") + ")";
+      let text = an ? "Panel verbunden" : "Panel nicht verbunden (wird gesendet, sobald es da ist)";
+      if (an && z.play === "1") {
+        text += " \u2013 spielt " + (z.fps || "?") + " Bilder/s (" + (+z.idx + 1) + "/" + (z.frames || "?") + ")";
       }
       verbindung.textContent = text;
+      // Zustands-Chips: welches Gerät, welcher Anzeigemodus, was läuft gerade
+      const chipG = $("chip-geraet");
+      chipG.textContent = "Gerät: " + (z.kind === "pixel" || z.kind === "ipixel" ? "iPixel" : "iDotMatrix") +
+        " " + (+z.w || 32) + "\u00d7" + (+z.h || 32);
+      chipG.classList.toggle("an", an);
+      const chipM = $("chip-modus");
+      chipM.textContent = "Anzeigemodus: " + (z.render === "1" ? "Pixel-Text 3\u00d75" : "Klassisch");
+      const chipL = $("chip-lauf");
+      if (!an) {
+        chipL.textContent = "nicht verbunden \u2013 wird beim Verbinden gesendet";
+        chipL.classList.remove("an");
+      } else if (z.play === "1") {
+        chipL.textContent = "Animation spielt: " + (z.fps || "?") + " Bilder/s, Bild " + (+z.idx + 1) + "/" + (z.frames || "?");
+        chipL.classList.add("an");
+      } else if (z.show === "anim") {
+        chipL.textContent = "zeigt: Animation (Bild " + (+z.idx + 1) + ")";
+        chipL.classList.add("an");
+      } else {
+        chipL.textContent = "zeigt: Text";
+        chipL.classList.add("an");
+      }
+      if (!formGefuellt) {
+        formGefuellt = true;
+        if (!hatGespeichert) {
+          if (typeof z.text === "string") eingabe.value = z.text;
+          if (z.render === "0" || z.render === "1") selRender.value = z.render;
+          if (z.mode !== undefined) selMode.value = String(+z.mode);
+          if (z.speed !== undefined) schieberSpeed.value = String(+z.speed);
+          anzeigeSpeed.textContent = schieberSpeed.value;
+          ausModeHinweis();
+        }
+        if (z.bright !== undefined) {
+          schieberBright.value = String(Math.max(5, Math.min(100, +z.bright || 100)));
+          anzeigeBright.textContent = schieberBright.value + " %";
+        }
+      }
     } catch (e) {
       punkt.classList.remove("ok");
       verbindung.textContent = "Ger\u00e4t nicht erreichbar";
     }
   }
 
-  // Start
-  const wiederhergestellt = laden();
+  // ---------- Start ----------
+  hatGespeichert = laden();
   schieberFps.value = fps;
   anzeigeFps.textContent = fps + " Bilder/s";
+  anzeigeSpeed.textContent = schieberSpeed.value;
+  ausModeHinweis();
   knopfGeister.classList.toggle("aktiv", geister);
   document.querySelectorAll(".farbe").forEach((b) => b.classList.toggle("aktiv", b.dataset.farbe === farbe));
-  if (wiederhergestellt) alleDirty();   // gespeicherte Bilder einmal ans Panel schicken
+  if (hatGespeichert) alleDirty();
   malen();
   zeichneStreifen();
-  if (wiederhergestellt) sendeSpaeter();
+  if (hatGespeichert) sendeSpaeter();
   holeStatus();
   setInterval(holeStatus, 2500);
 })();

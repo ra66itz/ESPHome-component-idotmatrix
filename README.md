@@ -114,8 +114,11 @@ characters per line. The optional **Pixel-Text** render mode (`Anzeigemodus` sel
 `render_mode: 1`; `-1` keeps the last web-UI choice in flash) turns this around: the ESP32 keeps its
 own 32x32 framebuffer and draws the text with an embedded 3x5 pixel font (`pixel3x5.h`, own work,
 ASCII 0x20–0x7E, lowercase mapped to uppercase). Words wrap at six characters per line, five lines
-(30 characters) fit on screen, short texts are centred. The text stays static — no marquee; the
-panel just shows the pixels the ESP32 sends.
+(30 characters) fit on screen, short texts are centred. The Textmodus (`text_mode`) is honoured in
+this mode too: `0` fixed, `1` marquee right→left, `2` marquee left→right, `3`/`4` vertical up/down,
+`5` blinking, `6` fading (pulsing). The ESP32 computes the frames and only sends the pixels that
+changed between two frames; `7`/`8` (Tetris, filling) stay classic-mode only and fall back to fixed.
+The tempo (`text_speed` 0–100) sets the frame interval.
 
 Updates are differential: `frame_` holds what the panel is showing, `target_` the newly rendered
 text, and only pixels whose colour actually changed are transmitted:
@@ -132,18 +135,29 @@ text, and only pixels whose colour actually changed are transmitted:
   after a reconnect the mode is re-entered, the screen cleared and the current text redrawn
 
 Limits/notes: text colour is the current light colour (`Farbe`), the panel's `Farbmodus`,
-`Schriftart`, `Schriftgröße`, `Textmodus` and `Tempo` settings do not apply in this mode; the font
-is upper-case-only; texts longer than 30 characters are clipped after five lines (no scrolling).
+`Schriftart` and `Schriftgröße` settings do not apply in this mode; the font
+is upper-case-only. A fixed text shows the first five lines (30 characters); Textmodus and Tempo
+animate or scroll it (see above).
 
-### Drawing mode (`/mal`) with animation editor
+### Panel app: tabs Text and Animation (`/mal`, also `/app`)
 
 Open `http://idotmatrix-panel-xxxx.local/mal` (the device's own HTTP server, same port as the web
-UI): a 32x32 canvas with pen, eraser, bucket fill, undo, clear, eight colours plus a custom colour
-and two stamp buttons (heart, smiley). Every stroke is sent as soon as you lift the finger/mouse;
-the image is redrawn on the panel in the selected colour, again differentially through the same
-`05 01` pixel commands as Pixel-Text mode. A new `Text` value, a different `Anzeigemodus` or
-picking `Klassisch` ends the drawing mode; picking a colour later repaints the drawing in that
-colour.
+UI). The page shows two tabs:
+
+- **Text** — text box, colour palette, `Anzeigemodus` (classic panel text or Pixel-Text 3×5),
+  `Textmodus` (fixed, marquee, reverse, vertical up/down, blinking, pulsing, plus Tetris/filling
+  in classic mode only), tempo, brightness. Options that do not exist in the selected render mode
+  are greyed out and the hint under the select says what applies; the colour is forced to "Eigene
+  Farbe" when sent from the app so it works in both modes. It posts `POST /api/text?t=…&render=…&mode=…&speed=…&r=…&g=…&b=…`
+  and `POST /api/bright?b=…`; `GET /api/state` returns `key=value` lines (kind, size, connection,
+  mode, speed, brightness, colour, frame count, fps, playing, `show=text|anim`).
+- **Animation** — a 32x32 canvas with pen, eraser, bucket fill, undo, clear, eight colours plus a
+  custom colour and two stamp buttons (heart, smiley). Every stroke is sent as soon as you lift the
+  finger/mouse; the image is redrawn on the panel in the selected colour, again differentially
+  through the same `05 01` pixel commands as Pixel-Text mode. A new `Text` value, a different
+  `Anzeigemodus` or picking `Klassisch` ends the drawing mode; picking a colour later repaints the
+  drawing in that colour. Controls that need at least two frames (Abspielen, tempo, Geisterbilder)
+  are disabled while only one frame exists.
 
 The page is also a small animation editor for up to 16 frames of 32x32 (1-20 frames per second):
 
