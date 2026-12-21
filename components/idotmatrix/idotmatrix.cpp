@@ -57,8 +57,11 @@ void IDotMatrix::setup() {
 
   // Malmodus: eigene Seite unter http://<geraet>/mal. Der Handler haengt am
   // web_server_base (gleicher Port wie das Web-UI), unabhaengig von dessen Oberflaeche.
+  // init() (startet den HTTP-Server) ruft der web_server in seinem setup() auf, und
+  // zwar mit Prioritaet WIFI-1 also erst nach dem Netzwerk. Ein init() hier wuerde
+  // vor lwip laufen und mit einer Assertion in tcpip_send_msg_wait_sem abstuerzen
+  // (Boot-Schleife). add_handler() geht auch vor oder nach init().
   if (this->web_base_ != nullptr) {
-    this->web_base_->init();
     this->web_base_->add_handler(this);
     ESP_LOGI(TAG, "Malmodus-Seite: /mal");
   }
@@ -278,6 +281,7 @@ void IDotMatrix::loop() {
       this->pixel_wanted_valid_ = false;
       this->pixel_enter_();
       this->mal_wanted_ = true;
+      this->anim_last_ms_ = now;
     } else if (this->render_mode_ == 1) {
       this->pixel_enter_();
       if (!this->text_.empty())
@@ -300,6 +304,9 @@ void IDotMatrix::loop() {
     ESP_LOGI(TAG, "Pixelbild: %u Pixel geändert, %u Schreibvorgänge in der Warteschlange", changed,
              static_cast<unsigned>(this->queue_.size()));
   }
+
+  // Animation: naechstes Bild, sobald das vorige vollstaendig raus ist
+  this->pump_animation_();
 
   // Malmodus: gemaltes Bild zeichnen, sobald die Warteschlange abgearbeitet ist
   if (this->mal_active_ && this->mal_wanted_ && this->resend_ && this->queue_.empty()) {
@@ -384,6 +391,7 @@ void IDotMatrix::set_text(const std::string &text) {
   // Ein neuer Text beendet den Malmodus (der Text soll sichtbar sein).
   this->mal_active_ = false;
   this->mal_wanted_ = false;
+  this->anim_playing_ = false;
   if (!this->connected_)
     return;
   if (this->render_mode_ == 1) {
@@ -450,6 +458,7 @@ void IDotMatrix::set_render_mode_index(uint8_t index) {
   this->pixel_wanted_valid_ = false;
   this->mal_active_ = false;
   this->mal_wanted_ = false;
+  this->anim_playing_ = false;
   if (index == 1) {
     this->pixel_enter_();
     if (!this->text_.empty())
@@ -776,6 +785,7 @@ void IDotMatrix::apply_bitmap_(const uint8_t *bits, bool has_col, uint8_t r, uin
   memcpy(this->mal_bits_, bits, sizeof(this->mal_bits_));
   this->mal_valid_ = true;
   this->mal_active_ = true;
+  this->anim_playing_ = false;  // Einzelbild: die Animation haelt an
   this->pixel_wanted_valid_ = false;  // gemaltes Bild schlaegt alten Pixel-Text
   if (has_col)
     this->set_color(r, g, b);
@@ -785,10 +795,39 @@ void IDotMatrix::apply_bitmap_(const uint8_t *bits, bool has_col, uint8_t r, uin
     this->pixel_enter_();  // Zeichenmodus betreten, danach zeichnet loop() das Bild
 }
 
+void IDotMatrix::anim_show_(uint8_t index) {
+  if (index >= this->anim_count_)
+    return;
+  this->anim_index_ = index;
+  memcpy(this->mal_bits_, this->anim_[index], sizeof(this->mal_bits_));
+  this->mal_valid_ = true;
+  this->mal_active_ = true;
+  this->pixel_wanted_valid_ = false;
+  this->mal_wanted_ = true;
+  this->anim_last_ms_ = millis();
+  if (this->connected_ && !this->canvas_)
+    this->pixel_enter_();
+}
+
+// Animation weiterschalten: erst wenn alle Schreibvorgaenge des vorigen Bildes
+// raus sind, damit die Warteschlange nicht unbegrenzt waechst und die
+// differentiellen Pixel-Kommandos (pixel_diff_enqueue_) sauber bleiben.
+void IDotMatrix::pump_animation_() {
+  if (!this->anim_playing_ || this->anim_count_ < 2 || !this->mal_active_ || !this->resend_ ||
+      !this->queue_.empty())
+    return;
+  const uint32_t now = millis();
+  const uint32_t fps = this->anim_fps_ == 0 ? 1 : this->anim_fps_;
+  if (now - this->anim_last_ms_ < 1000u / fps)
+    return;
+  this->anim_last_ms_ = now;
+  this->anim_show_(static_cast<uint8_t>((this->anim_index_ + 1) % this->anim_count_));
+}
+
 bool IDotMatrix::canHandle(AsyncWebServerRequest *request) const {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   const auto url = request->url_to(url_buf);
-  return url == "/mal" || url == "/mal/set" || url == "/mal/status";
+  return url == "/mal" || url == "/mal/set" || url == "/mal/status" || url == "/mal/frame" || url == "/mal/anim";
 }
 
 void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
@@ -801,7 +840,69 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
     return;
   }
   if (url == "/mal/status") {
-    request->send(200, "text/plain", this->connected_ ? "1" : "0");
+    // "verbunden spielt Bild BilderProSekunde Bilder" - die Seite zeigt damit den echten Zustand
+    char buf[40];
+    snprintf(buf, sizeof(buf), "%u %u %u %u %u", this->connected_ ? 1u : 0u, this->anim_playing_ ? 1u : 0u,
+             static_cast<unsigned>(this->anim_index_), static_cast<unsigned>(this->anim_fps_),
+             static_cast<unsigned>(this->anim_count_));
+    request->send(200, "text/plain", buf);
+    return;
+  }
+  if (url == "/mal/frame") {
+    if (!request->hasArg("i") || !request->hasArg("v")) {
+      request->send(400, "text/plain", "Bildnummer oder Bilddaten fehlen");
+      return;
+    }
+    const long idx = strtol(request->arg("i").c_str(), nullptr, 10);
+    uint8_t bits[128];
+    if (idx < 0 || idx >= ANIM_MAX_FRAMES || base64_decode(request->arg("v"), bits, sizeof(bits)) != sizeof(bits)) {
+      request->send(400, "text/plain", "Bildnummer oder Bilddaten ungueltig");
+      return;
+    }
+    std::array<uint8_t, 128> copy;
+    memcpy(copy.data(), bits, sizeof(bits));
+    this->defer([this, idx, copy]() {
+      memcpy(this->anim_[idx], copy.data(), sizeof(this->anim_[idx]));
+      if (idx + 1 > this->anim_count_)
+        this->anim_count_ = static_cast<uint8_t>(idx + 1);
+      ESP_LOGD(TAG, "Animationsbild %d gespeichert", static_cast<int>(idx));
+    });
+    request->send(200, "text/plain", "ok");
+    return;
+  }
+  if (url == "/mal/anim") {
+    const long n = request->hasArg("n") ? strtol(request->arg("n").c_str(), nullptr, 10) : 0;
+    long fps = request->hasArg("fps") ? strtol(request->arg("fps").c_str(), nullptr, 10) : 8;
+    long idx = request->hasArg("i") ? strtol(request->arg("i").c_str(), nullptr, 10) : 0;
+    const bool play = request->hasArg("play") && request->arg("play") == "1";
+    if (n < 1 || n > ANIM_MAX_FRAMES) {
+      request->send(400, "text/plain", "Bildanzahl ungueltig (1-16)");
+      return;
+    }
+    if (fps < 1)
+      fps = 1;
+    if (fps > 20)
+      fps = 20;
+    if (idx < 0 || idx >= n)
+      idx = 0;
+    const bool has_col = request->hasArg("r") && request->hasArg("g") && request->hasArg("b");
+    uint8_t r = 255, g = 255, b = 255;
+    if (has_col) {
+      r = static_cast<uint8_t>(strtol(request->arg("r").c_str(), nullptr, 10) & 0xFF);
+      g = static_cast<uint8_t>(strtol(request->arg("g").c_str(), nullptr, 10) & 0xFF);
+      b = static_cast<uint8_t>(strtol(request->arg("b").c_str(), nullptr, 10) & 0xFF);
+    }
+    this->defer([this, n, fps, idx, play, has_col, r, g, b]() {
+      this->anim_count_ = static_cast<uint8_t>(n);
+      this->anim_fps_ = static_cast<uint8_t>(fps);
+      if (has_col)
+        this->set_color(r, g, b);
+      this->anim_playing_ = play && n > 1;
+      this->anim_show_(static_cast<uint8_t>(idx));
+      ESP_LOGI(TAG, "Animation: %d Bilder, %d Bilder/s, %s, Bild %d", static_cast<int>(n), static_cast<int>(fps),
+               this->anim_playing_ ? "spielt" : "steht", static_cast<int>(idx));
+    });
+    request->send(200, "text/plain", "ok");
     return;
   }
   if (url == "/mal/set") {

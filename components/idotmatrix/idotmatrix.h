@@ -131,6 +131,8 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   void pixel_enqueue_pixels_(uint8_t r, uint8_t g, uint8_t b, const std::vector<uint8_t> &coords);
   void pixel_render_bitmap_();
   void apply_bitmap_(const uint8_t *bits, bool has_col, uint8_t r, uint8_t g, uint8_t b);
+  void anim_show_(uint8_t index);
+  void pump_animation_();
   web_server_base::WebServerBase *web_base_{nullptr};
 
   uint16_t handle_{0};
@@ -166,6 +168,15 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   bool mal_active_{false};
   bool mal_wanted_{false};
   bool canvas_{false};  // Zeichenmodus des Panels ist betreten
+  // Animation: bis zu 16 Einzelbilder (je 128 Byte = 32x32 Bit) auf dem Geraet.
+  // Das Abspielen macht der ESP32 selbst (nur geaenderte Pixel gehen ueber BLE).
+  static constexpr uint8_t ANIM_MAX_FRAMES = 16;
+  uint8_t anim_[ANIM_MAX_FRAMES][128]{};
+  uint8_t anim_count_{0};
+  uint8_t anim_fps_{8};
+  uint8_t anim_index_{0};
+  bool anim_playing_{false};
+  uint32_t anim_last_ms_{0};
   std::string pixel_wanted_;
   bool pixel_wanted_valid_{false};
   bool mode_sel_synced_{false};

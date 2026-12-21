@@ -135,7 +135,7 @@ Limits/notes: text colour is the current light colour (`Farbe`), the panel's `Fa
 `Schriftart`, `Schriftgröße`, `Textmodus` and `Tempo` settings do not apply in this mode; the font
 is upper-case-only; texts longer than 30 characters are clipped after five lines (no scrolling).
 
-### Drawing mode (`/mal`)
+### Drawing mode (`/mal`) with animation editor
 
 Open `http://idotmatrix-panel-xxxx.local/mal` (the device's own HTTP server, same port as the web
 UI): a 32x32 canvas with pen, eraser, bucket fill, undo, clear, eight colours plus a custom colour
@@ -145,12 +145,31 @@ the image is redrawn on the panel in the selected colour, again differentially t
 picking `Klassisch` ends the drawing mode; picking a colour later repaints the drawing in that
 colour.
 
-Wire format of the upload (no extra entity, no MQTT): `POST /mal/set?v=<base64>&r=<0-255>&g=…&b=…`.
+The page is also a small animation editor for up to 16 frames of 32x32 (1-20 frames per second):
+
+- frame strip with thumbnails; **+ Neues Bild** inserts a blank frame, **Bild kopieren** duplicates
+  the current one, **Bild löschen** removes it; the current frame is what you draw on
+- **Geisterbilder** (onion skin, on by default) shows the previous and the next frame merged and
+  faded to 25 % under the current frame — the same idea as Piskel's `OnionSkinRenderer`, which
+  merges both neighbours into one overlay drawn at lower opacity
+- **Abspielen/Pause** previews the animation in the browser and tells the panel to run it; the
+  ESP32 stores the frames and does the playback itself, sending only the pixels that changed between
+  two frames, so the display keeps animating without the browser being open
+- frames, fps, colour and the onion-skin switch are kept in the browser's `localStorage` and pushed
+  to the panel again when the page is opened
+
+Wire format of the upload (no extra entity, no MQTT): `POST /mal/frame?i=<0-15>&v=<base64>` stores
+one frame; `POST /mal/anim?n=<count>&fps=<1-20>&play=<0|1>&i=<current>&r=<0-255>&g=…&b=…` sets the
+animation and what the panel shows now (`r`/`g`/`b` optional, they set the light colour like `Farbe`).
 `v` is 128 bytes = 1024 bits, one bit per pixel (`byte = p >> 3`, `bit = 1 << (p & 7)`, `p = y*32+x`),
-base64url-encoded without padding (171 characters); `r`/`g`/`b` are optional and set the drawing
-colour (the light colour, like `Farbe`). `GET /mal/status` returns `1` when the panel's BLE link is
-up, else `0`. The image survives a text-less reconnect: after reconnecting the component re-enters
-drawing mode and sends the stored bitmap again.
+base64url-encoded without padding (171 characters). `POST /mal/set?v=…&r=…&g=…&b=…` still shows a
+single image (and stops playback). `GET /mal/status` returns `<connected> <playing> <frame> <fps>
+<count>` (first value `1` when the panel's BLE link is up). Frames survive a text-less reconnect:
+after reconnecting the component re-enters drawing mode and sends the current frame again.
+
+The HTTP handler is registered via `web_server_base::add_handler()` in the component's `setup()`.
+Do not call `web_server_base::init()` there — that starts the HTTP server before lwIP is up and
+crashes the device in a boot loop; the `web_server` component calls `init()` itself after Wi-Fi.
 
 ## Installation
 
