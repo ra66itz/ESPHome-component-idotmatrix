@@ -49,8 +49,16 @@ The message formats implemented here follow the public protocol documentation:
 - [Wolphwood/js-idotmatrix-library](https://github.com/Wolphwood/js-idotmatrix-library) —
   JS reference and BLE architecture (service 0x00FA, write 0xFA02, notify 0xFA03)
 
-Font: the 8x16 glyph bitmaps in `components/idotmatrix/font8x16.h` are derived from
-[dhepper/font8x8](https://github.com/dhepper/font8x8) (public domain) by doubling each row.
+Fonts: `components/idotmatrix/fonts.h` holds four 8x16 bitmap fonts (ASCII 0x20–0x7E), all generated
+by `tools/gen_fonts.py`:
+
+- **Standard** — from [dhepper/font8x8](https://github.com/dhepper/font8x8) `font8x8_basic.h` (public
+  domain), each row doubled
+- **Fett** — synthetic bold from the same public-domain table (every pixel row shifted one pixel wider)
+- **Arcade** — Press Start 2P (SIL Open Font License 1.1, `licenses/OFL-PressStart2P.txt`), 8x8 grid,
+  rows doubled
+- **Schmal** — Silkscreen (SIL Open Font License 1.1, `licenses/OFL-Silkscreen.txt`), 8x8 grid, rows
+  doubled
 
 ## Features
 
@@ -62,24 +70,17 @@ Font: the 8x16 glyph bitmaps in `components/idotmatrix/font8x16.h` are derived f
 | `number` | `text_speed` | Scroll speed, 0–100 |
 | `select` | `text_mode` | Named text motion/effect: Feststehend (fixed), Laufschrift (marquee), Rückwärts (reversed marquee), Senkrecht hoch (vertical rising), Senkrecht runter (vertical lowering), Blinken (blinking), Verblassen (fading), Tetris, Füllen (filling) — option index = protocol value 0–8 |
 | `select` | `text_color_mode` | Named colour mode: Weiß (white), Eigene Farbe (fixed RGB colour from the light entity), Regenbogen / Regenbogen 2–4 (gradient modes) — option index = protocol value 0–5 |
+| `select` | `font` | Bitmap font: Standard, Fett, Arcade, Schmal (see Fonts below); the text is re-sent immediately |
+| `select` | `text_size` | Character cell: Klein (8x16) or Groß (16x32, glyphs scaled 2x, ~3x BLE traffic per character); re-sends the text |
 | `switch` | `screen` | Screen on / off |
 | `light` | (`platform: idotmatrix`) | RGB text colour and display brightness (as a light: on/off, colour, brightness) |
 
 Component options (`idotmatrix:`):
 
-- `text_cell: 16` (default) — compact 8x16 pixel character cell; `32` — 16x32 cell (glyphs
-  scaled 2x, bigger letters, roughly 3x the BLE traffic per character)
+- `text_cell: 16` (default) — initial character cell: compact 8x16 pixels, or `32` — 16x32 cell
+  (glyphs scaled 2x); can be changed at runtime with the `text_size` select
 - `text_speed`, `text_mode`, `text_color_mode` — initial values for the entities above
   (`text_mode` / `text_color_mode` accept the protocol numbers 0–8 / 0–5)
-
-### One font, one size — why
-
-The panel has no font engine: it displays raw 1-bit bitmaps that the ESP32 sends. This component
-embeds a single 8x16 bitmap font (`font8x16.h`, ASCII 0x20–0x7E) and renders every character on
-the ESP32. Character size is chosen at build time with `text_cell:` (8x16 or 16x32, the latter is
-the same glyphs scaled 2x) and is not exposed in the web UI. More fonts would mean embedding more
-bitmap tables; making the cell size switchable at runtime is possible (re-sending the text with
-the other cell layout) and would just need a small select entity.
 
 Beyond the entities, lambdas can call the component directly, e.g.
 `id(idm).set_text("HALLO");`, `id(idm).set_screen(false);`,

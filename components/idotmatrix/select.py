@@ -9,9 +9,13 @@ DEPENDENCIES = ["idotmatrix"]
 
 CONF_TEXT_MODE = "text_mode"
 CONF_TEXT_COLOR_MODE = "text_color_mode"
+CONF_FONT = "font"
+CONF_TEXT_SIZE = "text_size"
 
 TextModeSelect = idotmatrix_ns.class_("TextModeSelect", select.Select)
 TextColorModeSelect = idotmatrix_ns.class_("TextColorModeSelect", select.Select)
+FontSelect = idotmatrix_ns.class_("FontSelect", select.Select)
+TextSizeSelect = idotmatrix_ns.class_("TextSizeSelect", select.Select)
 
 # Reihenfolge = Protokollwert (Textmodus 0..8)
 TEXT_MODE_OPTIONS = [
@@ -35,9 +39,15 @@ TEXT_COLOR_MODE_OPTIONS = [
     "Regenbogen 4",
 ]
 
+# Reihenfolge = Index in FONTS[] (components/idotmatrix/fonts.h)
+FONT_OPTIONS = ["Standard", "Fett", "Arcade", "Schmal"]
+TEXT_SIZE_OPTIONS = ["Klein (8x16)", "Groß (16x32)"]
+
 KEYS = {
-    CONF_TEXT_MODE: (TextModeSelect, TEXT_MODE_OPTIONS, "mdi:text-recognition"),
-    CONF_TEXT_COLOR_MODE: (TextColorModeSelect, TEXT_COLOR_MODE_OPTIONS, "mdi:palette"),
+    CONF_TEXT_MODE: (TextModeSelect, TEXT_MODE_OPTIONS, "mdi:text-recognition", "set_text_mode_select"),
+    CONF_TEXT_COLOR_MODE: (TextColorModeSelect, TEXT_COLOR_MODE_OPTIONS, "mdi:palette", "set_text_color_mode_select"),
+    CONF_FONT: (FontSelect, FONT_OPTIONS, "mdi:format-font", "set_font_select"),
+    CONF_TEXT_SIZE: (TextSizeSelect, TEXT_SIZE_OPTIONS, "mdi:format-size", "set_text_size_select"),
 }
 
 CONFIG_SCHEMA = cv.Schema(
@@ -45,7 +55,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.GenerateID(CONF_IDOTMATRIX): cv.use_id(IDotMatrix),
         **{
             cv.Optional(key): select.select_schema(cls, icon=icon)
-            for key, (cls, _options, icon) in KEYS.items()
+            for key, (cls, _options, icon, _setter) in KEYS.items()
         },
     }
 ).extend(cv.COMPONENT_SCHEMA)
@@ -53,13 +63,10 @@ CONFIG_SCHEMA = cv.Schema(
 
 async def to_code(config):
     parent = await cg.get_variable(config[CONF_IDOTMATRIX])
-    for key, (_cls, options, _icon) in KEYS.items():
+    for key, (_cls, options, _icon, setter) in KEYS.items():
         conf = config.get(key)
         if conf is None:
             continue
         var = await select.new_select(conf, options=options, fixed_options=True)
         await cg.register_parented(var, parent)
-        if key == CONF_TEXT_MODE:
-            cg.add(parent.set_text_mode_select(var))
-        else:
-            cg.add(parent.set_text_color_mode_select(var))
+        cg.add(getattr(parent, setter)(var))

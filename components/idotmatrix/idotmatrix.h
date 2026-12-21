@@ -77,6 +77,10 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   void set_text_color_mode_index(uint8_t index);
   void set_text_mode_select(select::Select *s) { this->text_mode_select_ = s; }
   void set_text_color_mode_select(select::Select *s) { this->text_color_mode_select_ = s; }
+  void set_font_index(uint8_t index);
+  void set_text_size_index(uint8_t index);
+  void set_font_select(select::Select *s) { this->font_select_ = s; }
+  void set_text_size_select(select::Select *s) { this->text_size_select_ = s; }
   void set_brightness(float percent);
   void set_screen(bool on);
   void set_color(uint8_t r, uint8_t g, uint8_t b);
@@ -119,9 +123,15 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   uint8_t mode_{1};        // 0 fest .. 8 filling; 1 = Laufschrift
   uint8_t speed_{80};      // 0..100
   uint8_t color_mode_{0};  // 0 weiss, 1 RGB, 2..5 Regenbogen-Varianten
+  uint8_t font_{0};  // Index in FONTS[] (Schriftart)
   select::Select *text_mode_select_{nullptr};
   select::Select *text_color_mode_select_{nullptr};
-  bool select_synced_{false};
+  select::Select *font_select_{nullptr};
+  select::Select *text_size_select_{nullptr};
+  bool mode_sel_synced_{false};
+  bool color_sel_synced_{false};
+  bool font_sel_synced_{false};
+  bool size_sel_synced_{false};
   uint8_t r_{255};
   uint8_t g_{255};
   uint8_t b_{255};
@@ -192,6 +202,30 @@ class TextColorModeSelect : public select::Select, public Parented<IDotMatrix> {
   void control(size_t index) override {
     if (this->parent_ != nullptr)
       this->parent_->set_text_color_mode_index(static_cast<uint8_t>(index));
+    this->publish_state(index);
+  }
+};
+
+class FontSelect : public select::Select, public Parented<IDotMatrix> {
+ public:
+  FontSelect() = default;
+
+ protected:
+  void control(size_t index) override {
+    if (this->parent_ != nullptr)
+      this->parent_->set_font_index(static_cast<uint8_t>(index));
+    this->publish_state(index);
+  }
+};
+
+class TextSizeSelect : public select::Select, public Parented<IDotMatrix> {
+ public:
+  TextSizeSelect() = default;
+
+ protected:
+  void control(size_t index) override {
+    if (this->parent_ != nullptr)
+      this->parent_->set_text_size_index(static_cast<uint8_t>(index));
     this->publish_state(index);
   }
 };

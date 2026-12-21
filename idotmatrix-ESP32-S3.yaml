@@ -78,6 +78,10 @@ select:
       name: "Textmodus"
     text_color_mode:
       name: "Farbmodus"
+    font:
+      name: "Schriftart"
+    text_size:
+      name: "Schriftgröße"
 
 switch:
   - platform: idotmatrix

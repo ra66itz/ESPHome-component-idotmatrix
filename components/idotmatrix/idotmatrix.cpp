@@ -6,7 +6,7 @@
 #include <cstring>
 
 #include "ErriezCRC32.h"
-#include "font8x16.h"
+#include "fonts.h"
 
 namespace esphome {
 namespace idotmatrix {
@@ -216,10 +216,21 @@ void IDotMatrix::loop() {
     this->mac_synced_ = true;
   }
   // Auswahlfelder einmal auf die Vorgaben aus der YAML stellen
-  if (!this->select_synced_ && this->text_mode_select_ != nullptr && this->text_color_mode_select_ != nullptr) {
+  if (!this->mode_sel_synced_ && this->text_mode_select_ != nullptr) {
     this->text_mode_select_->publish_state(static_cast<size_t>(this->mode_));
+    this->mode_sel_synced_ = true;
+  }
+  if (!this->color_sel_synced_ && this->text_color_mode_select_ != nullptr) {
     this->text_color_mode_select_->publish_state(static_cast<size_t>(this->color_mode_));
-    this->select_synced_ = true;
+    this->color_sel_synced_ = true;
+  }
+  if (!this->font_sel_synced_ && this->font_select_ != nullptr) {
+    this->font_select_->publish_state(static_cast<size_t>(this->font_));
+    this->font_sel_synced_ = true;
+  }
+  if (!this->size_sel_synced_ && this->text_size_select_ != nullptr) {
+    this->text_size_select_->publish_state(static_cast<size_t>(this->text_cell_ >= 32 ? 1 : 0));
+    this->size_sel_synced_ = true;
   }
   if (!this->connected_ || this->handle_ == 0)
     return;
@@ -328,6 +339,21 @@ void IDotMatrix::set_text_color_mode_index(uint8_t index) {
   this->refresh();
 }
 
+void IDotMatrix::set_font_index(uint8_t index) {
+  if (index >= FONT_COUNT || index == this->font_)
+    return;
+  this->font_ = index;
+  this->refresh();
+}
+
+void IDotMatrix::set_text_size_index(uint8_t index) {
+  const uint8_t cell = index == 0 ? 16 : 32;
+  if (cell == this->text_cell_)
+    return;
+  this->text_cell_ = cell;
+  this->refresh();
+}
+
 void IDotMatrix::set_text_mode_value(float mode) {
   if (mode < 0.0f)
     return;
@@ -349,7 +375,7 @@ std::string IDotMatrix::sanitize_(const std::string &in) {
   out.reserve(in.size());
   for (char c : in) {
     unsigned char u = static_cast<unsigned char>(c);
-    if (u >= FONT8X16_FIRST && u <= FONT8X16_LAST) {
+    if (u >= FONT_FIRST && u <= FONT_LAST) {
       out.push_back(c);
     } else if (u == '\n' || u == '\r' || u == '\t') {
       out.push_back(' ');
@@ -368,9 +394,10 @@ std::string IDotMatrix::sanitize_(const std::string &in) {
 
 const uint8_t *IDotMatrix::glyph_(char c) const {
   unsigned char u = static_cast<unsigned char>(c);
-  if (u < FONT8X16_FIRST || u > FONT8X16_LAST)
+  if (u < FONT_FIRST || u > FONT_LAST)
     u = ' ';
-  return FONT8X16[u - FONT8X16_FIRST];
+  const uint8_t font = this->font_ < FONT_COUNT ? this->font_ : 0;
+  return FONTS[font][u - FONT_FIRST];
 }
 
 void IDotMatrix::scale_row_8_to_16_(uint8_t row, uint8_t *out) {
