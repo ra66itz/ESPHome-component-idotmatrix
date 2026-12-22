@@ -11,6 +11,7 @@
 #include "fonts.h"
 #include "malmodus_page.h"
 #include "pixel3x5.h"
+#include "scratch_ext.h"
 
 namespace esphome {
 namespace idotmatrix {
@@ -1036,18 +1037,41 @@ bool IDotMatrix::canHandle(AsyncWebServerRequest *request) const {
   const auto url = request->url_to(url_buf);
   return url == "/" || url == "/mal" || url == "/app" || url == "/api/state" || url == "/api/text" ||
          url == "/api/bright" || url == "/api/order" || url == "/api/screen" || url == "/api/style" ||
-         url == "/api/panel" || url == "/mal/set" || url == "/mal/status" || url == "/mal/frame" || url == "/mal/anim";
+         url == "/api/panel" || url == "/scratch" || url == "/scratch/extension.js" || url == "/mal/set" ||
+         url == "/mal/status" || url == "/mal/frame" || url == "/mal/anim";
 }
 
 void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   const auto url = request->url_to(url_buf);
 
+  if (request->method() == HTTP_OPTIONS) {
+    // CORS-Vorabfrage (z. B. von TurboWarp) fuer alle unsere Routen beantworten
+    auto *resp = request->beginResponse(204, "text/plain");
+    resp->addHeader("Access-Control-Allow-Origin", "*");
+    resp->addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    resp->addHeader("Access-Control-Allow-Headers", "*");
+    resp->addHeader("Access-Control-Allow-Private-Network", "true");
+    request->send(resp);
+    return;
+  }
   if (url == "/" || url == "/mal" || url == "/app") {
     auto *resp = request->beginResponse(200, "text/html; charset=utf-8",
                                         reinterpret_cast<const uint8_t *>(MALMODUS_HTML), MALMODUS_HTML_SIZE);
     // Seite nicht zwischenspeichern: sonst zeigt der Browser nach einem Update
     // noch die alte Oberflaeche (und damit alte Optionen).
+    resp->addHeader("Cache-Control", "no-store");
+    request->send(resp);
+    return;
+  }
+  if (url == "/scratch" || url == "/scratch/extension.js") {
+    // Anleitung und Scratch-Erweiterung fuer TurboWarp (aus dem Panel geladen)
+    const bool js = url != "/scratch";
+    auto *resp = js ? request->beginResponse(200, "text/javascript; charset=utf-8",
+                                             reinterpret_cast<const uint8_t *>(SCRATCH_EXT_JS), SCRATCH_EXT_JS_SIZE)
+                    : request->beginResponse(200, "text/html; charset=utf-8",
+                                             reinterpret_cast<const uint8_t *>(SCRATCH_INFO_HTML),
+                                             SCRATCH_INFO_HTML_SIZE);
     resp->addHeader("Cache-Control", "no-store");
     request->send(resp);
     return;

@@ -204,6 +204,31 @@ The HTTP handler is registered via `web_server_base::add_handler()` in the compo
 Do not call `web_server_base::init()` there — that starts the HTTP server before lwIP is up and
 crashes the device in a boot loop; the `web_server` component calls `init()` itself after Wi-Fi.
 
+### Scratch (TurboWarp Desktop): blocks for the panel
+
+Plain Scratch cannot talk to Bluetooth or arbitrary HTTP endpoints, so the panel ships a small
+custom extension for [TurboWarp Desktop](https://turbowarp.org/desktop) — the Scratch mod with the
+same block language:
+
+- `GET /scratch` — short German instructions for kids/parents (linked as "Scratch" in the app header).
+- `GET /scratch/extension.js` — the extension (unsandboxed, plain JS, no dependencies).
+
+Blocks of the `iDotMatrix-Panel` category: `zeige Text [ ] in [Farbe]` (classic scrolling text;
+`Regenbogen` uses the rainbow colour mode), `setze Pixel x [ ] y [ ] auf [an/aus]` (local 32×32
+grid, x 0–31 left→right, y 0–31 top→bottom), `leere das Bild`, `zeige Bild in [Farbe]`
+(base64url bits to `/mal/set`, same layout as the app), `Helligkeit [ ] %` (`/api/bright`),
+`Bildschirm [an/aus]` (`/api/screen`), `Panel-Adresse ist [ ]` / reporter `Panel-Adresse`
+(default `http://idotmatrix-panel.local`), `prüfe, ob das Panel antwortet` and boolean
+`Panel antwortet?` (`/api/state` contains `kind=idotmatrix`).
+
+TurboWarp Desktop loads the extension from the panel's URL: Extensions → *Load custom extension
+from URL* → `http://idotmatrix-panel.local/scratch/extension.js`. Cross-origin use needs CORS:
+`web_server_base` already adds `Access-Control-Allow-Origin: *` to all responses; the component
+answers `OPTIONS` on its routes with `204` plus `Access-Control-Allow-Methods`,
+`Access-Control-Allow-Headers` and `Access-Control-Allow-Private-Network: true`. (A browser page
+served over HTTPS still cannot call `http://…local` — mixed content — which is why TurboWarp
+Desktop, not the web editor, is required.)
+
 ### REST: sending messages (also Minecraft notifications) — `POST /api/order`
 
 The panel's own HTTP server is the interface for external services — no MQTT, no Home Assistant.

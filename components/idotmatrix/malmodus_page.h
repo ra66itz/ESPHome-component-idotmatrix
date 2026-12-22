@@ -203,7 +203,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   <div class="innen">
     <div class="kopf">
       <h1>Panel</h1>
-      <a href="/">&larr; Ger&auml;teseite</a>
+      <a href="/scratch" title="Mit Scratch das Display steuern">Scratch</a>
     </div>
     <div class="tabs" role="tablist">
       <button class="tab aktiv" id="tab-text" role="tab">Text</button>
