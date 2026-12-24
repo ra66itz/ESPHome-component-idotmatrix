@@ -137,18 +137,25 @@
   <div class="karte">
     <h2><span class="nummer">2</span>Adresse des Panels ablesen</h2>
     <p>Im Installer-Dialog auf <strong>Logs &amp; Console</strong> wechseln (nach dem Flashen nicht schließen, der Dialog
-      ist die Konsole). Dort tauchen Zeilen auf wie:</p>
-<pre><code>[I][scan]: AA:BB:CC:DD:EE:FF  IDM-a1b2  (-52 dBm)
-[I][scan]: 11:22:33:44:55:66  (ohne Namen)  (-71 dBm)</code></pre>
+      ist die Konsole). Die Finder-Firmware listet nur <strong>Panel-Kandidaten</strong> – alles andere in der
+      Umgebung (Kopfhörer, Uhren, Nachbarn) wird still mitgezählt und zugedröhnt nicht das Log. Eine Zeile sieht so aus:</p>
+<pre><code>[I][scan]: KANDIDAT AA:BB:CC:DD:EE:FF  IDM-a1b2  (-52 dBm)  [Name,0x5254]  Herstellerdaten: 70 03 04 0C 00 01 04
+[I][scan]: 37 Geräte gesehen, 1 Kandidat(en) – Adresse oben notieren.</code></pre>
     <ul>
-      <li>Das gesuchte Panel heißt typischerweise <strong>IDM-…</strong>.</li>
-      <li>Es erscheint nur <strong>einmal</strong> – jede Adresse wird genau eine Zeile gespeichert.</li>
-      <li><strong>Zuordnungstrick:</strong> Panel kurz aus- und wieder einschalten – die dann neu dazukommende Zeile
-        gehört zum Panel. Manche Panels werben ohne Namen, dann steht dort <code>(ohne Namen)</code>.</li>
+      <li>Als Kandidat gilt ein Gerät mit Panel-Namen (<strong>IDM-…</strong> bzw. <code>iPixel-…</code>), mit der
+        Herstellerkennung <code>0x5254</code> („RT“, JieLi-Firmware der iDotMatrix-Panels) oder mit dem
+        Panel-Dienst <code>0x00FA</code>. In eckigen Klammern steht, welches Merkmal gegriffen hat.</li>
+      <li>Das gesuchte Panel heißt typischerweise <strong>IDM-…</strong>; die letzten drei Adressbytes stehen im
+        Namen (z.&nbsp;B. <code>IDM-1a2b3c</code> ↔ Adresse endet auf <code>:1A:2B:3C</code>).</li>
+      <li>Auch ein Panel <strong>ohne Namen</strong> wird über <code>0x5254</code> erkannt – dann steht dort
+        <code>(ohne Namen)</code>, aber die Adresse ist trotzdem eindeutig.</li>
+      <li>Alle 30 Sekunden kommt eine Statuszeile mit der Anzahl gesehener Geräte und Kandidaten.
+        Steht dort <code>noch kein iDotMatrix-Kandidat</code>: Panel wecken (Display leuchtet), App schließen
+        und warten – ein schlafendes Panel sendet kaum.</li>
       <li>Die Adresse mit den Doppelpunkten notieren, z.&nbsp;B. <code>AA:BB:CC:DD:EE:FF</code>.</li>
     </ul>
-    <div class="hinweis"><strong>Was du sehen musst:</strong> eine gefundene Zeile, die beim Aus- und Einschalten des
-      Panels neu erscheint. Bleibt alles still, unten bei „Wenn etwas nicht klappt“ nachsehen.</div>
+    <div class="hinweis"><strong>Was du sehen musst:</strong> eine <code>KANDIDAT</code>-Zeile mit der Adresse des
+      Panels. Bleibt alles still, unten bei „Wenn etwas nicht klappt“ nachsehen.</div>
   </div>
 
   <div class="karte">

@@ -268,7 +268,12 @@ machine.
 
 - `idotmatrix-finder.yaml` is the finder firmware: ESP32-S3 / M5Stack AtomS3, logs on the native USB
   port (`USB_SERIAL_JTAG`), Wi-Fi provisioned over USB via `improv_serial`, BLE scan listing every
-  unique address once.
+  unique address once. It only prints **panel candidates** — devices whose name starts with `IDM-`
+  (or `iPixel-`), that advertise manufacturer company ID `0x5254` ("RT", the firmware used by
+  iDotMatrix panels, present even when a panel advertises without a name), or that advertise service
+  `0x00FA`. All other devices are counted silently; a 30 s status line reports total devices and
+  candidates. Output format:
+  `KANDIDAT AA:BB:CC:DD:EE:FF  IDM-1a2b3c  (-52 dBm)  [Name,0x5254]  Herstellerdaten: 70 03 04 0C 00 01 04`.
 - `idotmatrix-panel.yaml` is the operating firmware: same board, Improv Wi-Fi, no `secrets.yaml`,
   all entities (text, panel address, number, switch, light) in the device web UI. Its
   `ble_client:` address is a zero placeholder; the real address comes from the `Panel-Adresse` text
