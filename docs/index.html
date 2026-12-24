@@ -149,7 +149,10 @@
         Namen (z.&nbsp;B. <code>IDM-1a2b3c</code> ↔ Adresse endet auf <code>:1A:2B:3C</code>).</li>
       <li>Auch ein Panel <strong>ohne Namen</strong> wird über <code>0x5254</code> erkannt – dann steht dort
         <code>(ohne Namen)</code>, aber die Adresse ist trotzdem eindeutig.</li>
-      <li>Alle 30 Sekunden kommt eine Statuszeile mit der Anzahl gesehener Geräte und Kandidaten.
+      <li>Alle 30 Sekunden kommt eine Statuszeile mit der Anzahl gesehener Geräte und Kandidaten;
+        die Kandidaten-Adressen stehen dann direkt dahinter, z.&nbsp;B.
+        <code>… 1 Kandidat(en): | AA:BB:CC:DD:EE:FF IDM-a1b2</code>. So verschwindet sie nicht, wenn
+        die Konsole erst nach dem Boot mitliest.
         Steht dort <code>noch kein iDotMatrix-Kandidat</code>: Panel wecken (Display leuchtet), App schließen
         und warten – ein schlafendes Panel sendet kaum.</li>
       <li>Die Adresse mit den Doppelpunkten notieren, z.&nbsp;B. <code>AA:BB:CC:DD:EE:FF</code>.</li>

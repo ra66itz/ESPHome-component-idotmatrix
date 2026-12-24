@@ -272,7 +272,8 @@ machine.
   (or `iPixel-`), that advertise manufacturer company ID `0x5254` ("RT", the firmware used by
   iDotMatrix panels, present even when a panel advertises without a name), or that advertise service
   `0x00FA`. All other devices are counted silently; a 30 s status line reports total devices and
-  candidates. Output format:
+  repeats the candidate addresses/names (so they don't get lost when the browser console attaches
+  after boot). Output format:
   `KANDIDAT AA:BB:CC:DD:EE:FF  IDM-1a2b3c  (-52 dBm)  [Name,0x5254]  Herstellerdaten: 70 03 04 0C 00 01 04`.
 - `idotmatrix-panel.yaml` is the operating firmware: same board, Improv Wi-Fi, no `secrets.yaml`,
   all entities (text, panel address, number, switch, light) in the device web UI. Its

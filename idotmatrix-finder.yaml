@@ -15,7 +15,7 @@ esphome:
   friendly_name: ${friendly_name}
   project:
     name: "tilllt.idotmatrix-finder"
-    version: "1.1.0"
+    version: "1.1.1"
   on_boot:
     priority: -100
     then:
@@ -54,6 +54,13 @@ globals:
     type: int
     restore_value: no
     initial_value: "0"
+  # Kurzliste der gefundenen Kandidaten ("ADRESSE NAME"), damit die
+  # Statuszeile sie wiederholen kann: die erste KANDIDAT-Zeile fällt sonst
+  # leicht raus, wenn die Log-Konsole erst nach dem Boot mitliest.
+  - id: found
+    type: std::string
+    restore_value: no
+    initial_value: '""'
 
 esp32_ble_tracker:
   scan_parameters:
@@ -112,6 +119,14 @@ esp32_ble_tracker:
                      a, n.empty() ? "(ohne Namen)" : n.c_str(), x.get_rssi(), why.c_str(),
                      mfr.empty() ? "-" : mfr.c_str());
 
+            if (id(found).size() > 300) id(found) = "";
+            id(found) += " | ";
+            id(found) += a;
+            if (!n.empty()) {
+              id(found) += " ";
+              id(found) += n;
+            }
+
 interval:
   - interval: 30s
     then:
@@ -119,5 +134,6 @@ interval:
           if (id(candidates) == 0) {
             ESP_LOGI("scan", "Suche läuft: %d Geräte gesehen, noch kein iDotMatrix-Kandidat. Panel wecken (Display an), App schließen.", id(total_seen));
           } else {
-            ESP_LOGI("scan", "%d Geräte gesehen, %d Kandidat(en) – Adresse oben notieren.", id(total_seen), id(candidates));
+            ESP_LOGI("scan", "%d Geräte gesehen, %d Kandidat(en):%s", id(total_seen), id(candidates), id(found).c_str());
+            ESP_LOGI("scan", "Diese Adresse in das Feld Panel-Adresse der Betriebs-Firmware eintragen.");
           }
