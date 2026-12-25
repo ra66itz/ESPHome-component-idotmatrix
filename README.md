@@ -206,19 +206,24 @@ crashes the device in a boot loop; the `web_server` component calls `init()` its
 
 ### Pixelmaler single-device game (`/pixelmaler`)
 
-The panel app links to a separate **Pixelmaler** page for the real-hardware test. Version 1.12.0 keeps
+The panel app links to a separate **Pixelmaler** page for the real-hardware test. Version 1.13.0 keeps
 the game state in one browser and does not synchronise multiple phones:
 
 - 1 to 8 players, with no demo players preconfigured. Players can all be removed; at least one is required
-  to start. The two play modes are **Jeder gegen jeden** and **Teams**. Team mode requires at least two
-  represented teams and a valid team assignment for every player.
+  to start. Player and team names can be changed by double-clicking or double-tapping them in the setup.
+  Enter or leaving the field saves the new name, Escape cancels. Empty and duplicate names are rejected.
+  The two play modes are **Jeder gegen jeden** and **Teams**. Team mode requires at least two represented
+  teams and a valid team assignment for every player.
 - Every round contains one turn for each player in sequence. Each turn has its own adjustable drawing time,
   a five-second countdown and multiple terms. The next drawer starts automatically; only a new round needs
-  a separate button press. The planned duration includes all players, rounds and countdowns.
+  a separate button press. The planned duration includes all players, rounds and countdowns, but excludes
+  waiting for the host's scoring decision.
 - After **Richtig**, the host selects the person who guessed. In free mode every other player is eligible.
   In team mode only another member of the drawer's team is eligible, and the point goes to that team.
-  **Ohne Punkt weiter** and **Überspringen** award no point. A scoreboard is visible during play, and the
-  final page contains winners, full standings, round summaries and the term history.
+  **Ohne Punkt weiter** and **Überspringen** award no point. If the drawing time expires, the scoring dialog
+  opens instead of discarding the current term. The host can still award the point or explicitly choose
+  **Kein Punkt, Zug beenden**. This also applies when **Richtig** is pressed at the deadline. A scoreboard is
+  visible during play, and the final page contains winners, full standings, round summaries and the term history.
 - A 32×32 canvas with pen, eraser, bucket fill and clear. Eight palette colours are stored per pixel.
   Changing the selected colour affects only new strokes and fills; existing pixels keep their colour.
   Claims, voting and synchronisation between multiple phones are not included.
@@ -227,9 +232,9 @@ the game state in one browser and does not synchronise multiple phones:
   base64url-encoded without padding. The firmware applies the image only after all 1024 pixels have
   arrived and groups changed pixels by RGB colour for the panel's existing pixel commands. Actual colour
   output still depends on the panel and must be verified on the hardware.
-- The fixed list contains 12 terms. It is shuffled at the start of every drawer's turn and drawn without
-  replacement, so a term cannot repeat within that turn. After all 12 have been used, the turn ends and
-  the next drawer receives a freshly shuffled stack.
+- The fixed list contains the 60 approved terms. One shuffled stack is shared across drawer turns and
+  rounds and is drawn without replacement. After all 60 terms have been used, a new stack is shuffled.
+  Direct repeats are prevented within the stack and at stack, turn and round boundaries.
 - The mobile layout uses 16 px form text, at least 44 px touch targets, a compact two-column setup,
   dynamic viewport height and safe-area padding. At Peter's explicit request, the viewport and additional
   CSS/JavaScript handlers try to block pinch zoom. Browser support varies: iOS Safari can still allow zoom,

@@ -127,6 +127,9 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   .spielerliste { display: grid; gap: 8px; margin-top: 12px; }
   .spieler { display: flex; align-items: center; gap: 8px; padding: 9px; background: #f0edf7; }
   .spieler span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .spieler .editierbarer-name { cursor: text; touch-action: manipulation; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .spieler .editierbarer-name:focus { outline: 2px solid var(--gold-dunkel); outline-offset: 2px; }
+  .spieler .name-edit { flex: 1; min-width: 140px; }
   .spieler button { padding: 6px 10px; }
   .hinweis { color: var(--grau); font-size: 14px; }
   .fehler { padding: 10px; border: 2px solid #e7a4a4; background: var(--rot); color: var(--rot-dunkel); }
@@ -264,6 +267,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
         <button type="button" id="add-player">Hinzufügen</button>
       </div>
       <div class="spielerliste" id="players"></div>
+      <p class="hinweis">Spielernamen per Doppelklick oder Doppeltipp ändern. Enter speichert, Escape bricht ab.</p>
       <div id="team-setup" class="versteckt">
         <h3>Teams</h3>
         <div class="zeile">
@@ -271,6 +275,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
           <button type="button" id="add-team">Hinzufügen</button>
         </div>
         <div class="spielerliste" id="teams"></div>
+        <p class="hinweis">Auch Teamnamen kannst du per Doppelklick oder Doppeltipp ändern.</p>
         <p class="hinweis">Lege mindestens zwei Teams an und ordne jede Person zu. Beim Zeichnen kann nur eine andere Person aus dem eigenen Team den Punkt für dieses Team erhalten.</p>
       </div>
       <p class="fehler versteckt" id="setup-error" role="alert"></p>
@@ -373,7 +378,20 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   "use strict";
   const N = 32, PIX = N * N, COUNTDOWN_SECONDS = 5, TERM_RESULT_MS = 1500, SEND_MS = 250;
   const CHUNK_SIZE = 128, CHUNK_COUNT = PIX / CHUNK_SIZE;
-  const TERMS = ["Katze", "Haus", "Fisch", "Auto", "Pizza", "Baum", "Blume", "Gespenst", "Fahrrad", "Sonne", "Schiff", "Schlüssel"];
+  const TERMS = [
+    // Tiere
+    "Katze", "Hund", "Fisch", "Vogel", "Schaf", "Kuh", "Schwein", "Maus", "Frosch", "Ente",
+    // Natur und Wetter
+    "Baum", "Blume", "Sonne", "Mond", "Stern", "Wolke", "Regenbogen", "Schneemann", "Pilz", "Berg",
+    // Fahrzeuge
+    "Auto", "Bus", "Boot", "Schiff", "Flugzeug", "Fahrrad", "Zug", "Rakete", "Traktor", "U-Boot",
+    // Essen
+    "Pizza", "Kuchen", "Eis", "Apfel", "Banane", "Brot", "Keks", "Karotte", "Erdbeere", "Melone",
+    // Haus und Alltag
+    "Haus", "Uhr", "Brille", "Hut", "Schuh", "Ball", "Krone", "Kerze", "Tür", "Bett",
+    // Figuren und Symbole
+    "Gespenst", "Roboter", "Herz", "Blitz", "Pirat", "Alien", "Clown", "Hexe", "Flagge", "Feuer"
+  ];
   const COLORS = [
     { name: "Weiß", value: "#ffffff" }, { name: "Rot", value: "#ff3b30" },
     { name: "Orange", value: "#ff9500" }, { name: "Gelb", value: "#ffd60a" },
@@ -402,6 +420,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   // Pixel seine eigene Farbe, auch wenn später eine andere Farbe gewählt wird.
   let pixels = new Uint8Array(PIX);
   let termDeck = [];
+  let lastTerm = "";
   let tool = "pen";
   let color = 1;
   let drawing = false;
@@ -435,9 +454,20 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
       termDeck[i] = termDeck[j];
       termDeck[j] = swap;
     }
+    // pickNextTerm entnimmt vom Ende. Ein neuer Stapel darf deshalb nicht
+    // mit dem zuletzt ausgegebenen Begriff beginnen, auch nicht an der
+    // Grenze zwischen zwei Zeichnerzügen oder Runden.
+    if (termDeck.length > 1 && termDeck[termDeck.length - 1] === lastTerm) {
+      const swap = termDeck[0];
+      termDeck[0] = termDeck[termDeck.length - 1];
+      termDeck[termDeck.length - 1] = swap;
+    }
   }
   function pickNextTerm() {
-    return termDeck.length > 0 ? termDeck.pop() : "";
+    if (termDeck.length === 0) resetTermDeck();
+    const next = termDeck.pop();
+    lastTerm = next;
+    return next;
   }
   function playerById(id) {
     return state.players.find((player) => player.id === id) || null;
@@ -515,6 +545,68 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     element.classList.toggle("versteckt", !message);
   }
 
+  function editableNameLabel(currentName, onRename, kind) {
+    const label = document.createElement("span");
+    label.textContent = currentName;
+    label.className = "editierbarer-name";
+    label.tabIndex = 0;
+    label.setAttribute("role", "button");
+    label.title = "Doppelklick oder Doppeltipp zum Umbenennen";
+    label.setAttribute("aria-label", kind + " " + currentName + ". Doppelklick, Doppeltipp oder Enter zum Umbenennen.");
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.maxLength = 24;
+      input.value = currentName;
+      input.className = "name-edit";
+      input.setAttribute("aria-label", kind + " umbenennen");
+      let finished = false;
+      const finish = (save) => {
+        if (finished) return;
+        if (save) {
+          const error = onRename(input.value);
+          if (error) {
+            showSetupError(error);
+            input.focus();
+            return;
+          }
+        }
+        finished = true;
+        renderSetup();
+      };
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") { event.preventDefault(); finish(true); }
+        if (event.key === "Escape") { event.preventDefault(); finish(false); }
+      });
+      input.addEventListener("blur", () => finish(true));
+      label.replaceWith(input);
+      input.focus();
+      input.select();
+    };
+    label.addEventListener("dblclick", start);
+    let lastPointerTap = 0;
+    label.addEventListener("pointerup", (event) => {
+      if (event.pointerType === "mouse") return;
+      const timestamp = Date.now();
+      if (timestamp - lastPointerTap <= 350) {
+        lastPointerTap = 0;
+        start();
+      } else {
+        lastPointerTap = timestamp;
+      }
+    });
+    label.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        start();
+      }
+    });
+    return label;
+  }
+
   function renderSetup() {
     $("mode-free").classList.toggle("aktiv", state.playMode === "free");
     $("mode-teams").classList.toggle("aktiv", state.playMode === "teams");
@@ -533,8 +625,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     state.players.forEach((player) => {
       const row = document.createElement("div");
       row.className = "spieler";
-      const label = document.createElement("span");
-      label.textContent = player.name;
+      const label = editableNameLabel(player.name, (value) => renamePlayer(player.id, value), "Spieler");
       row.appendChild(label);
       if (state.playMode === "teams") {
         const select = document.createElement("select");
@@ -569,8 +660,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     state.teams.forEach((team) => {
       const row = document.createElement("div");
       row.className = "spieler";
-      const label = document.createElement("span");
-      label.textContent = team.name;
+      const label = editableNameLabel(team.name, (value) => renameTeam(team.id, value), "Team");
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Entfernen";
@@ -646,6 +736,32 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     renderSetup();
   }
 
+  function renamePlayer(id, value) {
+    const name = value.trim();
+    const player = playerById(id);
+    if (!player) return "Der Spieler wurde nicht gefunden.";
+    if (!name) return "Der Spielername darf nicht leer sein.";
+    if (state.players.some((entry) => entry.id !== id && entry.name.toLowerCase() === name.toLowerCase())) {
+      return "Dieser Spielername ist bereits vorhanden.";
+    }
+    player.name = name;
+    showSetupError("");
+    return "";
+  }
+
+  function renameTeam(id, value) {
+    const name = value.trim();
+    const team = teamById(id);
+    if (!team) return "Das Team wurde nicht gefunden.";
+    if (!name) return "Der Teamname darf nicht leer sein.";
+    if (state.teams.some((entry) => entry.id !== id && entry.name.toLowerCase() === name.toLowerCase())) {
+      return "Dieser Teamname ist bereits vorhanden.";
+    }
+    team.name = name;
+    showSetupError("");
+    return "";
+  }
+
   function setPlayMode(mode) {
     if (state.phase !== "setup" || (mode !== "free" && mode !== "teams")) return;
     state.playMode = mode;
@@ -714,6 +830,8 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     if (state.phase !== "setup") return;
     const error = readSetup();
     if (error) { showSetupError(error); return; }
+    termDeck = [];
+    lastTerm = "";
     state.round = 0;
     state.turn = 0;
     state.term = "";
@@ -746,7 +864,6 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
 
   function startTurn() {
     state.termInTurn = 1;
-    resetTermDeck();
     state.term = pickNextTerm();
     state.result = "";
     state.phase = "countdown";
@@ -760,10 +877,6 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   function beginNextTerm() {
     if (state.phase !== "termResult") return;
     const nextTerm = pickNextTerm();
-    if (!nextTerm) {
-      finishTurn("Alle " + TERMS.length + " Begriffe dieses Zeichnerzugs wurden verwendet.", false);
-      return;
-    }
     state.term = nextTerm;
     state.termInTurn += 1;
     state.result = "";
@@ -787,10 +900,8 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
 
   function openScoring() {
     if (state.phase !== "drawing") return;
-    if (Date.now() >= state.turnDeadline) {
-      finishTurn("Die Zeichenzeit ist abgelaufen.", true);
-      return;
-    }
+    // Auch nach Zeitablauf bleibt der aktuelle Begriff bewertbar. Der Host
+    // kann einen Punkt vergeben oder ausdrücklich ohne Punkt fortfahren.
     drawing = false;
     lastCell = -1;
     state.phase = "score";
@@ -822,8 +933,9 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
 
   function noPoint() {
     if (state.phase !== "score") return;
-    recordTerm("noPoint", null);
-    advanceAfterTerm("Richtig bestätigt, aber kein Punkt vergeben.");
+    const expired = state.turnDeadline > 0 && Date.now() >= state.turnDeadline;
+    recordTerm(expired ? "timeout" : "noPoint", null);
+    advanceAfterTerm(expired ? "Zeit abgelaufen. Kein Punkt vergeben." : "Richtig bestätigt, aber kein Punkt vergeben.");
   }
 
   function skipTerm() {
@@ -837,10 +949,6 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   }
 
   function advanceAfterTerm(message) {
-    if (termDeck.length === 0) {
-      finishTurn(message + " Alle " + TERMS.length + " Begriffe dieses Zeichnerzugs wurden verwendet.", false);
-      return;
-    }
     if (Date.now() >= state.turnDeadline) {
       finishTurn(message + " Die Zeichenzeit ist abgelaufen.", false);
       return;
@@ -902,6 +1010,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     state.term = "";
     state.termInTurn = 0;
     termDeck = [];
+    lastTerm = "";
     state.turnDeadline = 0;
     state.phaseDeadline = 0;
     state.result = "";
@@ -929,7 +1038,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
       return;
     }
     if (state.phase === "drawing" && now >= state.turnDeadline) {
-      finishTurn("Die Zeichenzeit von " + currentDrawerName() + " ist abgelaufen.", true);
+      openScoring();
       return;
     }
     if (state.phase === "termResult" && now >= state.phaseDeadline) {
@@ -986,7 +1095,10 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   function renderScorePanel() {
     const panel = $("score-panel");
     if (state.phase !== "score") return;
-    $("score-term").textContent = "Wer hat „" + state.term + "“ Erraten?";
+    const expired = state.turnDeadline > 0 && Date.now() >= state.turnDeadline;
+    $("score-term").textContent = (expired ? "Zeichenzeit abgelaufen. Der letzte Begriff ist noch bewertbar. " : "") +
+      "Wer hat „" + state.term + "“ Erraten?";
+    $("no-point").textContent = expired ? "Kein Punkt, Zug beenden" : "Ohne Punkt weiter";
     const list = $("score-players");
     list.innerHTML = "";
     const eligible = getEligibleScorers();
