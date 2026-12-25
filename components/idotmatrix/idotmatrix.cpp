@@ -6,10 +6,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 
 #include "ErriezCRC32.h"
 #include "fonts.h"
 #include "malmodus_page.h"
+#include "pixelmaler_page.h"
 #include "pixel3x5.h"
 #include "scratch_ext.h"
 
@@ -65,6 +67,7 @@ void IDotMatrix::setup() {
   if (this->web_base_ != nullptr) {
     this->web_base_->add_handler(this);
     ESP_LOGI(TAG, "Malmodus-Seite: /mal");
+    ESP_LOGI(TAG, "Pixelmaler-Hardwaretest: /pixelmaler");
   }
 }
 
@@ -309,12 +312,12 @@ void IDotMatrix::loop() {
   this->pump_animation_();
 
   // Malmodus: gemaltes Bild zeichnen, sobald die Warteschlange abgearbeitet ist
-  if (this->mal_active_ && this->mal_wanted_ && this->resend_ && this->queue_.empty()) {
+  if (this->mal_active_ && this->mal_wanted_ && !this->mal_color_receiving_ && this->resend_ && this->queue_.empty()) {
     this->mal_wanted_ = false;
     this->pixel_render_bitmap_();
     if (!this->frame_valid_)
       this->pixel_clear_enqueue_();
-    const uint32_t changed = this->pixel_diff_enqueue_();
+    const uint32_t changed = this->mal_color_valid_ ? this->pixel_diff_enqueue_rgb_() : this->pixel_diff_enqueue_();
     ESP_LOGI(TAG, "Malbild: %u Pixel geändert, %u Schreibvorgänge in der Warteschlange", changed,
              static_cast<unsigned>(this->queue_.size()));
   }
@@ -935,6 +938,36 @@ uint32_t IDotMatrix::pixel_diff_enqueue_() {
   return changed;
 }
 
+// Wie pixel_diff_enqueue_(), aber jede Zielfarbe wird als eigene RGB-Gruppe
+// uebertragen. So bleiben unterschiedliche Pixelfarben im Pixelmaler erhalten.
+uint32_t IDotMatrix::pixel_diff_enqueue_rgb_() {
+  std::map<uint32_t, std::vector<uint8_t>> groups;
+  uint32_t changed = 0;
+  for (uint16_t p = 0; p < 1024; p++) {
+    const size_t o = static_cast<size_t>(p) * 3;
+    if (this->frame_[o] == this->target_[o] && this->frame_[o + 1] == this->target_[o + 1] &&
+        this->frame_[o + 2] == this->target_[o + 2])
+      continue;
+    changed++;
+    const uint32_t key = (static_cast<uint32_t>(this->target_[o]) << 16) |
+                         (static_cast<uint32_t>(this->target_[o + 1]) << 8) |
+                         static_cast<uint32_t>(this->target_[o + 2]);
+    auto &coords = groups[key];
+    coords.push_back(static_cast<uint8_t>(p % 32));
+    coords.push_back(static_cast<uint8_t>(p / 32));
+    this->frame_[o] = this->target_[o];
+    this->frame_[o + 1] = this->target_[o + 1];
+    this->frame_[o + 2] = this->target_[o + 2];
+  }
+  for (const auto &entry : groups) {
+    const uint32_t key = entry.first;
+    this->pixel_enqueue_pixels_(static_cast<uint8_t>((key >> 16) & 0xFF),
+                                static_cast<uint8_t>((key >> 8) & 0xFF),
+                                static_cast<uint8_t>(key & 0xFF), entry.second);
+  }
+  return changed;
+}
+
 void IDotMatrix::pixel_enter_() {
   this->enqueue_raw_(command_(0x04, 0x01, {0x01}));  // Zeichenmodus betreten
   this->canvas_ = true;
@@ -953,8 +986,29 @@ void IDotMatrix::pixel_leave_() {
 // Malmodus: 32x32-Bild vom Browser (/mal/set) aufs Panel
 // ---------------------------------------------------------------------------
 
+static constexpr size_t PIXELMALER_CHUNK_SIZE = 128;
+static constexpr uint8_t PIXELMALER_CHUNK_COUNT = 8;
+// Index 0 ist der leere Pixel. Die Reihenfolge muss zur COLORS-Liste der
+// Pixelmaler-Seite passen.
+static constexpr uint8_t PIXELMALER_PALETTE[9][3] = {
+    {0, 0, 0},       {255, 255, 255}, {255, 59, 48},  {255, 149, 0},  {255, 214, 10},
+    {52, 199, 89},   {0, 229, 255},   {10, 132, 255}, {191, 90, 242},
+};
+
 void IDotMatrix::pixel_render_bitmap_() {
   memset(this->target_, 0, sizeof(this->target_));
+  if (this->mal_color_valid_) {
+    for (uint16_t p = 0; p < 1024; p++) {
+      const uint8_t color = this->mal_colors_[p];
+      if (color == 0 || color > 8)
+        continue;
+      const size_t o = static_cast<size_t>(p) * 3;
+      this->target_[o] = PIXELMALER_PALETTE[color][0];
+      this->target_[o + 1] = PIXELMALER_PALETTE[color][1];
+      this->target_[o + 2] = PIXELMALER_PALETTE[color][2];
+    }
+    return;
+  }
   const uint8_t r = this->r_, g = this->g_, b = this->b_;
   for (uint16_t p = 0; p < 1024; p++) {
     if (!((this->mal_bits_[p >> 3] >> (p & 7)) & 0x01))
@@ -967,6 +1021,9 @@ void IDotMatrix::pixel_render_bitmap_() {
 }
 
 void IDotMatrix::apply_bitmap_(const uint8_t *bits, bool has_col, uint8_t r, uint8_t g, uint8_t b) {
+  this->mal_color_valid_ = false;
+  this->mal_color_receiving_ = false;
+  this->mal_color_chunks_ = 0;
   memcpy(this->mal_bits_, bits, sizeof(this->mal_bits_));
   this->mal_valid_ = true;
   this->mal_active_ = true;
@@ -980,10 +1037,46 @@ void IDotMatrix::apply_bitmap_(const uint8_t *bits, bool has_col, uint8_t r, uin
     this->pixel_enter_();  // Zeichenmodus betreten, danach zeichnet loop() das Bild
 }
 
+void IDotMatrix::apply_pixelmaler_chunk_(uint8_t index, const uint8_t *colors, bool last) {
+  if (index >= PIXELMALER_CHUNK_COUNT)
+    return;
+  if (index == 0) {
+    this->mal_color_receiving_ = true;
+    this->mal_color_chunks_ = 0;
+    this->mal_color_valid_ = false;
+    this->mal_wanted_ = false;
+  }
+  if (!this->mal_color_receiving_)
+    return;
+  memcpy(this->mal_colors_ + static_cast<size_t>(index) * PIXELMALER_CHUNK_SIZE, colors, PIXELMALER_CHUNK_SIZE);
+  this->mal_color_chunks_ |= static_cast<uint8_t>(1u << index);
+  if (!last)
+    return;
+  this->mal_color_receiving_ = false;
+  if (this->mal_color_chunks_ != 0xFF) {
+    ESP_LOGW(TAG, "Pixelmaler-Bild unvollstaendig empfangen");
+    this->mal_active_ = false;
+    this->mal_wanted_ = false;
+    return;
+  }
+  this->mal_color_valid_ = true;
+  this->mal_valid_ = true;
+  this->mal_active_ = true;
+  this->mal_wanted_ = true;
+  this->anim_playing_ = false;
+  this->pixel_wanted_valid_ = false;
+  ESP_LOGI(TAG, "Pixelmaler-Bild empfangen (8 Teile, RGB je Pixel)");
+  if (this->connected_ && !this->canvas_)
+    this->pixel_enter_();
+}
+
 void IDotMatrix::anim_show_(uint8_t index) {
   if (index >= this->anim_count_)
     return;
   this->anim_index_ = index;
+  this->mal_color_valid_ = false;
+  this->mal_color_receiving_ = false;
+  this->mal_color_chunks_ = 0;
   memcpy(this->mal_bits_, this->anim_[index], sizeof(this->mal_bits_));
   this->mal_valid_ = true;
   this->mal_active_ = true;
@@ -1035,10 +1128,11 @@ static std::string pct_decode_(const std::string &in) {
 bool IDotMatrix::canHandle(AsyncWebServerRequest *request) const {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   const auto url = request->url_to(url_buf);
-  return url == "/" || url == "/mal" || url == "/app" || url == "/api/state" || url == "/api/text" ||
-         url == "/api/bright" || url == "/api/order" || url == "/api/screen" || url == "/api/style" ||
-         url == "/api/panel" || url == "/scratch" || url == "/scratch/extension.js" || url == "/mal/set" ||
-         url == "/mal/status" || url == "/mal/frame" || url == "/mal/anim";
+  return url == "/" || url == "/mal" || url == "/app" || url == "/pixelmaler" || url == "/pixelmaler/set" ||
+         url == "/api/state" ||
+         url == "/api/text" || url == "/api/bright" || url == "/api/order" || url == "/api/screen" ||
+         url == "/api/style" || url == "/api/panel" || url == "/scratch" || url == "/scratch/extension.js" ||
+         url == "/mal/set" || url == "/mal/status" || url == "/mal/frame" || url == "/mal/anim";
 }
 
 void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
@@ -1052,6 +1146,13 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
     resp->addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     resp->addHeader("Access-Control-Allow-Headers", "*");
     resp->addHeader("Access-Control-Allow-Private-Network", "true");
+    request->send(resp);
+    return;
+  }
+  if (url == "/pixelmaler") {
+    auto *resp = request->beginResponse(200, "text/html; charset=utf-8",
+                                        reinterpret_cast<const uint8_t *>(PIXELMALER_HTML), PIXELMALER_HTML_SIZE);
+    resp->addHeader("Cache-Control", "no-store");
     request->send(resp);
     return;
   }
@@ -1265,6 +1366,33 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
       return;
     }
     this->defer([this, mac]() { this->set_panel_mac(mac); });
+    request->send(200, "text/plain", "ok");
+    return;
+  }
+  if (url == "/pixelmaler/set") {
+    if (!request->hasArg("i") || !request->hasArg("v")) {
+      request->send(400, "text/plain", "Teilnummer oder Bilddaten fehlen");
+      return;
+    }
+    const long idx = strtol(request->arg("i").c_str(), nullptr, 10);
+    uint8_t colors[PIXELMALER_CHUNK_SIZE];
+    if (idx < 0 || idx >= PIXELMALER_CHUNK_COUNT ||
+        base64_decode(request->arg("v"), colors, sizeof(colors)) != sizeof(colors)) {
+      request->send(400, "text/plain", "Teilnummer oder Bilddaten ungueltig (erwartet 128 Byte, Base64)");
+      return;
+    }
+    for (size_t i = 0; i < sizeof(colors); i++) {
+      if (colors[i] > 8) {
+        request->send(400, "text/plain", "Unbekannter Farbindex (erwartet 0 bis 8)");
+        return;
+      }
+    }
+    const bool last = request->hasArg("last") && request->arg("last") == "1";
+    std::array<uint8_t, PIXELMALER_CHUNK_SIZE> copy;
+    memcpy(copy.data(), colors, sizeof(colors));
+    this->defer([this, idx, copy, last]() {
+      this->apply_pixelmaler_chunk_(static_cast<uint8_t>(idx), copy.data(), last);
+    });
     request->send(200, "text/plain", "ok");
     return;
   }

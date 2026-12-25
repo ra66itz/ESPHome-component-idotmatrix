@@ -98,7 +98,8 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   uint64_t panel_mac() const { return this->panel_mac_; }
   void set_mac_text(MacAddressText *t) { this->mac_text_ = t; }
 
-  // Malmodus: eigene Seite /mal + Bild-Uebertragung /mal/set (Base64, 32x32, 1 Bit je Pixel)
+  // Malmodus: /mal und /mal/set (32x32, 1 Bit je Pixel) sowie Pixelmaler unter
+  // /pixelmaler mit RGB-Farben je Pixel an /pixelmaler/set.
   void set_web_server_base(web_server_base::WebServerBase *base) { this->web_base_ = base; }
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
@@ -135,10 +136,12 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   void pixel_leave_();
   void pixel_clear_enqueue_();
   uint32_t pixel_diff_enqueue_();
+  uint32_t pixel_diff_enqueue_rgb_();
   size_t pixel_max_pixels_() const;
   void pixel_enqueue_pixels_(uint8_t r, uint8_t g, uint8_t b, const std::vector<uint8_t> &coords);
   void pixel_render_bitmap_();
   void apply_bitmap_(const uint8_t *bits, bool has_col, uint8_t r, uint8_t g, uint8_t b);
+  void apply_pixelmaler_chunk_(uint8_t index, const uint8_t *colors, bool last);
   void anim_show_(uint8_t index);
   void pump_animation_();
   web_server_base::WebServerBase *web_base_{nullptr};
@@ -172,6 +175,12 @@ class IDotMatrix : public Component, public ble_client::BLEClientNode, public li
   bool frame_valid_{false};
   // Malmodus: 32x32-Bitbild (1024 Bit = 128 Byte), wird in der Panel-Farbe gezeichnet
   uint8_t mal_bits_[128]{};
+  // Pixelmaler: 1024 Palettenindizes, 0 = leer und 1..8 = eine RGB-Farbe.
+  // Die acht 128-Byte-Teile werden erst nach vollstaendigem Empfang angezeigt.
+  uint8_t mal_colors_[32 * 32]{};
+  uint8_t mal_color_chunks_{0};
+  bool mal_color_receiving_{false};
+  bool mal_color_valid_{false};
   bool mal_valid_{false};
   bool mal_active_{false};
   bool mal_wanted_{false};
