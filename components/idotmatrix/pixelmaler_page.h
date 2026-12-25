@@ -1,9 +1,10 @@
 #pragma once
 
-// Pixelmaler-Hardwaretest: eine eigenstaendige Seite unter /pixelmaler.
-// Ein Browser verwaltet den Spielstand. Die Bildausgabe sendet acht Teile mit
-// Palettenindizes an /pixelmaler/set, damit jedes Pixel seine eigene RGB-Farbe
-// behalten kann. Keine externen Abhaengigkeiten, offline am Geraet.
+// Pixelmaler: eigenstaendige Ein-Geraet-Seite unter /pixelmaler.
+// Ein Browser verwaltet Spielstand, Spielmodi, Teams und Punkte. Die
+// Bildausgabe sendet acht Teile mit Palettenindizes an /pixelmaler/set,
+// damit jedes Pixel seine eigene RGB-Farbe behalten kann. Keine externen
+// Abhaengigkeiten, offline am Geraet.
 
 #include <cstddef>
 
@@ -173,6 +174,18 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   .countdown .gross { margin: 14px 0; font-size: clamp(42px, 12vw, 82px); line-height: 1.05; font-weight: 900; overflow-wrap: anywhere; }
   .countdown .zahl { color: var(--gold-dunkel); font-size: clamp(76px, 22vw, 150px); line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; }
   .fuss { margin-top: 14px; color: var(--grau); font-size: 13px; text-align: center; }
+  .spieler { flex-wrap: wrap; }
+  .spieler select { flex: 1 1 160px; min-width: 0; }
+  .spieler .points { flex: 0 0 auto; color: var(--gold-dunkel); font-weight: 900; }
+  .wertung { border-color: #e7bd4a; background: #fff0c9; }
+  .wertung #no-point { margin-top: 10px; }
+  #score-players button { width: 100%; }
+  .winner { margin-bottom: 18px; text-align: center; }
+  .statistik { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .statistik > div { padding: 10px; background: #f0edf7; text-align: center; }
+  .statistik strong { display: block; color: var(--nacht); font-size: 25px; }
+  .statistik span { color: var(--grau); font-size: 13px; }
+  .verlauf { max-height: 360px; overflow-y: auto; }
   @media (max-width: 520px) {
     header {
       padding: 10px 12px;
@@ -223,9 +236,16 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   <section id="host-view">
     <div class="karte" id="setup-panel">
       <h2>Spiel einrichten</h2>
+      <div class="feld">
+        <span class="label">Spielmodus</span>
+        <div class="zeile">
+          <button type="button" id="mode-free" class="aktiv" aria-pressed="true">Jeder gegen jeden</button>
+          <button type="button" id="mode-teams" aria-pressed="false">Teams</button>
+        </div>
+      </div>
       <div class="setup-grid">
         <div class="feld">
-          <label for="round-seconds">Rundenlänge in Sekunden</label>
+          <label for="round-seconds">Zeichenzeit pro Spieler in Sekunden</label>
           <input id="round-seconds" type="number" min="10" max="300" step="5" value="30">
         </div>
         <div class="feld">
@@ -237,13 +257,22 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
         <label for="drawer-select">Erster Zeichner</label>
         <select id="drawer-select"></select>
       </div>
-      <p class="hinweis" id="planned">Geplante Dauer: ca. 35 Sek.</p>
+      <p class="hinweis" id="planned">Geplante Dauer: ca. 0 Sek. bei 0 Spielern.</p>
       <h3>Spieler</h3>
       <div class="zeile">
         <input id="new-player" type="text" maxlength="24" placeholder="Name" autocomplete="off" style="flex:1;min-width:140px">
         <button type="button" id="add-player">Hinzufügen</button>
       </div>
       <div class="spielerliste" id="players"></div>
+      <div id="team-setup" class="versteckt">
+        <h3>Teams</h3>
+        <div class="zeile">
+          <input id="new-team" type="text" maxlength="24" placeholder="Teamname" autocomplete="off" style="flex:1;min-width:140px" aria-label="Name des neuen Teams">
+          <button type="button" id="add-team">Hinzufügen</button>
+        </div>
+        <div class="spielerliste" id="teams"></div>
+        <p class="hinweis">Lege mindestens zwei Teams an und ordne jede Person zu. Beim Zeichnen kann nur eine andere Person aus dem eigenen Team den Punkt für dieses Team erhalten.</p>
+      </div>
       <p class="fehler versteckt" id="setup-error" role="alert"></p>
       <div class="zeile" style="margin-top:14px">
         <button type="button" class="primary" id="start-game">Erste Runde starten</button>
@@ -260,8 +289,32 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
         <button type="button" class="danger" id="abort-round">Runde abbrechen</button>
         <button type="button" id="game-settings">Neu einrichten</button>
       </div>
+      <h3>Punktestand</h3>
+      <div class="spielerliste" id="scoreboard"></div>
     </div>
-    <p class="fuss">Hardwaretest: ein Gerät, 1 bis 8 Spieler, 32&times;32 Pixel mit eigenen Farben. Keine Teams, Punkte oder Mehrgeräte-Synchronisation.</p>
+
+    <div class="karte versteckt" id="final-panel">
+      <div class="winner">
+        <h2>Siegerehrung</h2>
+        <h2 id="final-title">Spiel beendet</h2>
+        <p class="ergebnis" id="final-subtitle"></p>
+        <button type="button" class="primary" id="final-new-game">Neues Spiel</button>
+      </div>
+      <h3>Endstand</h3>
+      <div class="spielerliste" id="final-standings"></div>
+      <h3>Auswertung</h3>
+      <div class="statistik">
+        <div><strong id="final-rounds">0 / 0</strong><span>Runden</span></div>
+        <div><strong id="final-terms">0</strong><span>Begriffe abgerechnet</span></div>
+        <div><strong id="final-points">0</strong><span>Mit Punkt</span></div>
+        <div><strong id="final-without-point">0</strong><span>Ohne Punkt</span></div>
+      </div>
+      <h3>Rundenübersicht</h3>
+      <div class="spielerliste" id="final-round-summary"></div>
+      <h3>Begriffsverlauf</h3>
+      <div class="spielerliste verlauf" id="final-history"></div>
+    </div>
+    <p class="fuss">Ein Gerät, 1 bis 8 Spieler, zwei Spielmodi und Host-Punktevergabe. Keine Mehrgeräte-Synchronisation.</p>
   </section>
 
   <section id="drawer-view" class="versteckt">
@@ -289,13 +342,20 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
         <span class="label">Farbe für neue Striche und Füllungen; vorhandene Pixel bleiben unverändert</span>
         <div class="farben" id="colors" aria-label="Zeichenfarbe auswählen"></div>
       </div>
-      <div class="zeile" style="justify-content:center">
+      <div class="zeile" id="drawing-actions" style="justify-content:center">
         <button type="button" class="success" id="correct">Richtig</button>
         <button type="button" id="skip">Überspringen</button>
       </div>
       <p class="ergebnis" id="drawer-result"></p>
       <p class="hinweis" id="drawer-hint"></p>
     </div>
+  </section>
+
+  <section id="score-panel" class="karte wertung versteckt" aria-live="polite">
+    <h2>Punkt vergeben</h2>
+    <p id="score-term" class="ergebnis"></p>
+    <div id="score-players" class="spielerliste"></div>
+    <button type="button" id="no-point">Ohne Punkt weiter</button>
   </section>
 </main>
 
@@ -320,15 +380,23 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     { name: "Grün", value: "#34c759" }, { name: "Cyan", value: "#00e5ff" },
     { name: "Blau", value: "#0a84ff" }, { name: "Lila", value: "#bf5af2" }
   ];
-  const PHASES = { setup: "Einrichtung", countdown: "Start-Countdown", drawing: "Begriff zeichnen", termResult: "Nächster Begriff", result: "Rundenende" };
+  const PHASES = {
+    setup: "Einrichtung", countdown: "Start-Countdown", drawing: "Begriff zeichnen",
+    score: "Punkt vergeben", termResult: "Nächster Begriff",
+    turnResult: "Zeichnerwechsel", result: "Rundenende"
+  };
+  const OUTCOME_LABELS = {
+    point: "Punkt vergeben", noPoint: "Ohne Punkt", skipped: "Übersprungen",
+    timeout: "Zeit abgelaufen", aborted: "Abgebrochen"
+  };
   const $ = (id) => document.getElementById(id);
   const board = $("board");
   const ctx = board.getContext("2d");
   const state = {
-    view: "host", phase: "setup", players: [],
-    roundSeconds: 30, totalRounds: 1, round: 0, drawer: 0,
-    term: "", termInRound: 0, roundDeadline: 0, phaseDeadline: 0,
-    result: "", gameOver: false
+    view: "host", phase: "setup", players: [], teams: [], playMode: "free",
+    roundSeconds: 30, totalRounds: 1, round: 0, drawer: 0, turn: 0,
+    term: "", termInTurn: 0, turnDeadline: 0, phaseDeadline: 0,
+    result: "", gameOver: false, scoreEvents: [], termHistory: []
   };
   // 0 bedeutet leer, 1 bis 8 verweisen auf COLORS. Dadurch behält jedes
   // Pixel seine eigene Farbe, auch wenn später eine andere Farbe gewählt wird.
@@ -343,6 +411,8 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   let sendPending = false;
   let sendTimer = null;
   let lastSend = 0;
+  let nextPlayerId = 1;
+  let nextTeamId = 1;
   const colorButtons = [];
 
   function formatClock(totalSeconds) {
@@ -354,7 +424,9 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     const minutes = Math.floor(safe / 60), seconds = safe % 60;
     return minutes > 0 ? minutes + " Min. " + seconds + " Sek." : seconds + " Sek.";
   }
-  function plannedSeconds() { return state.totalRounds * (state.roundSeconds + COUNTDOWN_SECONDS); }
+  function plannedSeconds() {
+    return state.totalRounds * state.players.length * (state.roundSeconds + COUNTDOWN_SECONDS);
+  }
   function resetTermDeck() {
     termDeck = TERMS.slice();
     for (let i = termDeck.length - 1; i > 0; i -= 1) {
@@ -367,8 +439,68 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   function pickNextTerm() {
     return termDeck.length > 0 ? termDeck.pop() : "";
   }
-  function currentDrawer() { return state.players[state.drawer] || "Unbekannt"; }
-  function timeLeft() { return state.roundDeadline ? Math.max(0, Math.ceil((state.roundDeadline - Date.now()) / 1000)) : 0; }
+  function playerById(id) {
+    return state.players.find((player) => player.id === id) || null;
+  }
+  function teamById(id) {
+    return state.teams.find((team) => team.id === id) || null;
+  }
+  function currentDrawer() { return state.players[state.drawer] || null; }
+  function currentDrawerName() {
+    const drawer = currentDrawer();
+    return drawer ? drawer.name : "Unbekannt";
+  }
+  function teamName(id) {
+    const team = teamById(id);
+    return team ? team.name : "Kein Team";
+  }
+  function timeLeft() { return state.turnDeadline ? Math.max(0, Math.ceil((state.turnDeadline - Date.now()) / 1000)) : 0; }
+
+  function getEligibleScorers() {
+    const drawer = currentDrawer();
+    if (!drawer) return [];
+    return state.players.filter((player) => {
+      if (player.id === drawer.id) return false;
+      if (state.playMode === "free") return true;
+      return Boolean(drawer.teamId && player.teamId === drawer.teamId);
+    });
+  }
+
+  function getScoreTarget(player) {
+    if (state.playMode === "free") return { targetType: "player", targetId: player.id };
+    if (!player.teamId || !teamById(player.teamId)) return null;
+    return { targetType: "team", targetId: player.teamId };
+  }
+
+  function getStandings() {
+    const standings = state.playMode === "teams"
+      ? state.teams.map((team) => {
+        const members = state.players.filter((player) => player.teamId === team.id);
+        return {
+          id: team.id,
+          name: team.name,
+          score: state.scoreEvents.filter((event) => event.targetType === "team" && event.targetId === team.id).length,
+          memberNames: members.map((player) => player.name)
+        };
+      }).filter((entry) => entry.memberNames.length > 0)
+      : state.players.map((player) => ({
+        id: player.id,
+        name: player.name,
+        score: state.scoreEvents.filter((event) => event.targetType === "player" && event.targetId === player.id).length,
+        memberNames: []
+      }));
+    return standings.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "de"));
+  }
+
+  function getPlacement(standings, index) {
+    const score = standings[index] ? standings[index].score : 0;
+    return 1 + standings.filter((entry) => entry.score > score).length;
+  }
+
+  function getWinners(standings) {
+    const highestScore = standings.length > 0 ? standings[0].score : 0;
+    return highestScore > 0 ? standings.filter((entry) => entry.score === highestScore) : [];
+  }
 
   function setStatus(text, kind) {
     const element = $("send-status");
@@ -377,7 +509,19 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     element.classList.toggle("fehler", kind === "fehler");
   }
 
+  function showSetupError(message) {
+    const element = $("setup-error");
+    element.textContent = message;
+    element.classList.toggle("versteckt", !message);
+  }
+
   function renderSetup() {
+    $("mode-free").classList.toggle("aktiv", state.playMode === "free");
+    $("mode-teams").classList.toggle("aktiv", state.playMode === "teams");
+    $("mode-free").setAttribute("aria-pressed", state.playMode === "free" ? "true" : "false");
+    $("mode-teams").setAttribute("aria-pressed", state.playMode === "teams" ? "true" : "false");
+    $("team-setup").classList.toggle("versteckt", state.playMode !== "teams");
+
     const list = $("players");
     list.innerHTML = "";
     if (state.players.length === 0) {
@@ -386,25 +530,62 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
       empty.textContent = "Noch keine Spieler angelegt. Trage oben einen Namen ein.";
       list.appendChild(empty);
     }
-    state.players.forEach((name, index) => {
+    state.players.forEach((player) => {
       const row = document.createElement("div");
       row.className = "spieler";
       const label = document.createElement("span");
-      label.textContent = name;
+      label.textContent = player.name;
+      row.appendChild(label);
+      if (state.playMode === "teams") {
+        const select = document.createElement("select");
+        select.setAttribute("aria-label", "Team für " + player.name);
+        const empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "Team wählen";
+        select.appendChild(empty);
+        state.teams.forEach((team) => {
+          const option = document.createElement("option");
+          option.value = team.id;
+          option.textContent = team.name;
+          select.appendChild(option);
+        });
+        select.value = player.teamId || "";
+        select.addEventListener("change", (event) => {
+          player.teamId = event.target.value || null;
+          showSetupError("");
+        });
+        row.appendChild(select);
+      }
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Entfernen";
-      remove.addEventListener("click", () => removePlayer(index));
-      row.appendChild(label);
+      remove.addEventListener("click", () => removePlayer(player.id));
       row.appendChild(remove);
       list.appendChild(row);
     });
+
+    const teamList = $("teams");
+    teamList.innerHTML = "";
+    state.teams.forEach((team) => {
+      const row = document.createElement("div");
+      row.className = "spieler";
+      const label = document.createElement("span");
+      label.textContent = team.name;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Entfernen";
+      remove.addEventListener("click", () => removeTeam(team.id));
+      row.appendChild(label);
+      row.appendChild(remove);
+      teamList.appendChild(row);
+    });
+
     const select = $("drawer-select");
     select.innerHTML = "";
-    state.players.forEach((name, index) => {
+    state.players.forEach((player, index) => {
       const option = document.createElement("option");
       option.value = String(index);
-      option.textContent = name;
+      option.textContent = player.name;
       select.appendChild(option);
     });
     select.disabled = state.players.length === 0;
@@ -418,13 +599,8 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   function updatePlanned() {
     state.roundSeconds = Math.max(10, Math.min(300, Number($("round-seconds").value) || 10));
     state.totalRounds = Math.max(1, Math.min(20, Math.round(Number($("total-rounds").value) || 1)));
-    $("planned").textContent = "Geplante Dauer: ca. " + formatDuration(plannedSeconds());
-  }
-
-  function showSetupError(message) {
-    const element = $("setup-error");
-    element.textContent = message;
-    element.classList.toggle("versteckt", !message);
+    $("planned").textContent = "Geplante Dauer: ca. " + formatDuration(plannedSeconds()) +
+      " bei " + state.players.length + (state.players.length === 1 ? " Spieler" : " Spielern") + ".";
   }
 
   function addPlayer() {
@@ -432,19 +608,52 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     const name = input.value.trim();
     if (!name) return;
     if (state.players.length >= 8) { showSetupError("Der Hardwaretest unterstützt höchstens acht Spieler."); return; }
-    if (state.players.some((entry) => entry.toLowerCase() === name.toLowerCase())) { showSetupError("Dieser Name ist bereits vorhanden."); return; }
-    state.players.push(name);
+    if (state.players.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) { showSetupError("Dieser Name ist bereits vorhanden."); return; }
+    state.players.push({ id: "p" + nextPlayerId, name: name, teamId: null });
+    nextPlayerId += 1;
     input.value = "";
     showSetupError("");
     renderSetup();
   }
 
-  function removePlayer(index) {
+  function removePlayer(id) {
+    const index = state.players.findIndex((player) => player.id === id);
+    if (index < 0) return;
     state.players.splice(index, 1);
     if (state.players.length === 0 || state.drawer >= state.players.length) state.drawer = 0;
     else if (index < state.drawer) state.drawer -= 1;
     showSetupError("");
     renderSetup();
+  }
+
+  function addTeam() {
+    const input = $("new-team");
+    const name = input.value.trim();
+    if (!name) return;
+    if (state.teams.length >= 4) { showSetupError("Der Hardwaretest unterstützt höchstens vier Teams."); return; }
+    if (state.teams.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) { showSetupError("Dieser Teamname ist bereits vorhanden."); return; }
+    state.teams.push({ id: "t" + nextTeamId, name: name });
+    nextTeamId += 1;
+    input.value = "";
+    showSetupError("");
+    renderSetup();
+  }
+
+  function removeTeam(id) {
+    state.teams = state.teams.filter((team) => team.id !== id);
+    state.players.forEach((player) => { if (player.teamId === id) player.teamId = null; });
+    showSetupError("");
+    renderSetup();
+  }
+
+  function setPlayMode(mode) {
+    if (state.phase !== "setup" || (mode !== "free" && mode !== "teams")) return;
+    state.playMode = mode;
+    state.scoreEvents = [];
+    state.termHistory = [];
+    showSetupError("");
+    renderSetup();
+    render();
   }
 
   function readSetup() {
@@ -453,7 +662,12 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
       ? Math.max(0, Math.min(state.players.length - 1, Number($("drawer-select").value) || 0))
       : 0;
     if (state.players.length < 1) return "Lege mindestens einen Spieler an.";
-    if (state.players.some((name) => !name.trim())) return "Bitte für alle Spieler einen Namen eintragen.";
+    if (state.players.some((player) => !player.name.trim())) return "Bitte für alle Spieler einen Namen eintragen.";
+    if (state.playMode === "teams") {
+      const represented = new Set(state.players.map((player) => player.teamId).filter(Boolean));
+      if (represented.size < 2) return "Für den Teammodus werden mindestens zwei Teams mit Spielern benötigt.";
+      if (state.players.some((player) => !player.teamId || !teamById(player.teamId))) return "Ordne jede Person einem vorhandenen Team zu.";
+    }
     return "";
   }
 
@@ -483,90 +697,199 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   }
 
   function setView(view) {
+    if (state.gameOver && state.phase === "result") view = "host";
     state.view = view === "drawer" ? "drawer" : "host";
     render();
   }
 
-  function startRound(rotate) {
-    if (state.phase === "setup") {
-      const error = readSetup();
-      if (error) { showSetupError(error); return; }
-      state.round = 0;
-      state.term = "";
-      state.termInRound = 0;
-      state.gameOver = false;
-      showSetupError("");
-    }
+  function clearPixels() {
+    pixels = new Uint8Array(PIX);
+    drawing = false;
+    lastCell = -1;
+    drawBoard();
+    requestSend(true);
+  }
+
+  function startGame() {
+    if (state.phase !== "setup") return;
+    const error = readSetup();
+    if (error) { showSetupError(error); return; }
+    state.round = 0;
+    state.turn = 0;
+    state.term = "";
+    state.termInTurn = 0;
+    state.scoreEvents = [];
+    state.termHistory = [];
+    state.gameOver = false;
+    state.result = "";
+    showSetupError("");
+    startRound();
+  }
+
+  function startRound() {
+    if (state.players.length === 0 || state.gameOver) return;
+    if (state.phase !== "setup" && state.phase !== "result") return;
     if (state.round >= state.totalRounds) {
       state.gameOver = true;
       state.phase = "result";
+      state.view = "host";
       state.result = "Die eingestellte Rundenanzahl ist erreicht.";
       render();
       return;
     }
-    if (rotate && state.round > 0) state.drawer = (state.drawer + 1) % state.players.length;
-    state.round += 1;
-    state.termInRound = 1;
+    const nextRound = state.round + 1;
+    if (nextRound > 1) state.drawer = (state.drawer + 1) % state.players.length;
+    state.round = nextRound;
+    state.turn = 0;
+    startTurn();
+  }
+
+  function startTurn() {
+    state.termInTurn = 1;
     resetTermDeck();
     state.term = pickNextTerm();
     state.result = "";
     state.phase = "countdown";
     state.phaseDeadline = Date.now() + COUNTDOWN_SECONDS * 1000;
-    state.roundDeadline = 0;
+    state.turnDeadline = 0;
     state.view = "drawer";
-    pixels = new Uint8Array(PIX);
-    drawing = false;
-    lastCell = -1;
-    drawBoard();
-    requestSend(true);
+    clearPixels();
     render();
   }
 
   function beginNextTerm() {
+    if (state.phase !== "termResult") return;
     const nextTerm = pickNextTerm();
     if (!nextTerm) {
-      endRound("Alle " + TERMS.length + " Begriffe dieser Runde wurden verwendet. Die Runde endet ohne Wiederholungen.");
+      finishTurn("Alle " + TERMS.length + " Begriffe dieses Zeichnerzugs wurden verwendet.", false);
       return;
     }
     state.term = nextTerm;
-    state.termInRound += 1;
+    state.termInTurn += 1;
     state.result = "";
     state.phase = "drawing";
-    state.phaseDeadline = state.roundDeadline;
-    pixels = new Uint8Array(PIX);
-    drawing = false;
-    lastCell = -1;
-    drawBoard();
-    requestSend(true);
+    state.phaseDeadline = state.turnDeadline;
+    clearPixels();
     render();
   }
 
-  function completeTerm(message) {
+  function recordTerm(outcome, playerId) {
+    const drawer = currentDrawer();
+    state.termHistory.push({
+      round: state.round,
+      turn: state.turn + 1,
+      term: state.term,
+      drawerId: drawer ? drawer.id : null,
+      outcome: outcome,
+      playerId: playerId || null
+    });
+  }
+
+  function openScoring() {
     if (state.phase !== "drawing") return;
+    if (Date.now() >= state.turnDeadline) {
+      finishTurn("Die Zeichenzeit ist abgelaufen.", true);
+      return;
+    }
     drawing = false;
     lastCell = -1;
-    if (Date.now() >= state.roundDeadline) { endRound(message); return; }
+    state.phase = "score";
+    state.result = "";
+    render();
+  }
+
+  function awardPoint(playerId) {
+    if (state.phase !== "score") return false;
+    const player = playerById(playerId);
+    if (!player || !getEligibleScorers().some((entry) => entry.id === playerId)) return false;
+    const target = getScoreTarget(player);
+    if (!target) return false;
+    const drawer = currentDrawer();
+    state.scoreEvents.push({
+      targetType: target.targetType,
+      targetId: target.targetId,
+      playerId: player.id,
+      drawerId: drawer ? drawer.id : null,
+      term: state.term,
+      round: state.round,
+      turn: state.turn + 1
+    });
+    recordTerm("point", player.id);
+    const targetName = target.targetType === "team" ? teamName(target.targetId) : player.name;
+    advanceAfterTerm(targetName + " erhält 1 Punkt" + (target.targetType === "team" ? " für " + player.name : "") + ".");
+    return true;
+  }
+
+  function noPoint() {
+    if (state.phase !== "score") return;
+    recordTerm("noPoint", null);
+    advanceAfterTerm("Richtig bestätigt, aber kein Punkt vergeben.");
+  }
+
+  function skipTerm() {
+    if (state.phase !== "drawing") return;
+    if (Date.now() >= state.turnDeadline) {
+      finishTurn("Die Zeichenzeit ist abgelaufen.", true);
+      return;
+    }
+    recordTerm("skipped", null);
+    advanceAfterTerm("Begriff übersprungen. Kein Punkt.");
+  }
+
+  function advanceAfterTerm(message) {
+    if (termDeck.length === 0) {
+      finishTurn(message + " Alle " + TERMS.length + " Begriffe dieses Zeichnerzugs wurden verwendet.", false);
+      return;
+    }
+    if (Date.now() >= state.turnDeadline) {
+      finishTurn(message + " Die Zeichenzeit ist abgelaufen.", false);
+      return;
+    }
     state.result = message;
     state.phase = "termResult";
     state.phaseDeadline = Date.now() + TERM_RESULT_MS;
-    pixels = new Uint8Array(PIX);
-    drawBoard();
-    requestSend(true);
+    clearPixels();
     render();
   }
 
-  function endRound(message) {
+  function finishTurn(message, recordCurrent) {
+    if (state.phase === "setup" || state.phase === "result" || state.phase === "turnResult") return;
+    if (recordCurrent && (state.phase === "drawing" || state.phase === "score")) {
+      recordTerm(state.phase === "score" ? "noPoint" : "timeout", null);
+    }
+    const hasNextDrawer = state.turn + 1 < state.players.length;
+    const nextDrawer = state.players[(state.drawer + 1) % state.players.length];
+    state.result = message + (hasNextDrawer && nextDrawer ? " Nächster Zeichner: " + nextDrawer.name + "." : "");
+    state.phase = "turnResult";
+    state.phaseDeadline = Date.now() + TERM_RESULT_MS;
+    state.turnDeadline = 0;
+    clearPixels();
+    render();
+  }
+
+  function advanceDrawer() {
+    if (state.phase !== "turnResult") return;
+    if (state.turn + 1 < state.players.length) {
+      state.turn += 1;
+      state.drawer = (state.drawer + 1) % state.players.length;
+      startTurn();
+      return;
+    }
+    endRound("Alle Spieler waren in dieser Runde an der Reihe.", false);
+  }
+
+  function endRound(message, recordCurrent) {
     if (state.phase === "setup" || state.phase === "result") return;
+    if (recordCurrent && (state.phase === "drawing" || state.phase === "score")) recordTerm("aborted", null);
     state.gameOver = state.round >= state.totalRounds;
     state.phase = "result";
-    state.result = message + (state.gameOver ? " Das war die letzte Runde. Das Spiel ist beendet." : "");
-    state.roundDeadline = 0;
+    state.result = message + (state.gameOver ? " Das Spiel ist beendet." : " Die nächste Runde kann gestartet werden.");
+    state.turnDeadline = 0;
     state.phaseDeadline = 0;
     drawing = false;
     lastCell = -1;
-    pixels = new Uint8Array(PIX);
-    drawBoard();
-    requestSend(true);
+    if (state.gameOver) state.view = "host";
+    clearPixels();
     render();
   }
 
@@ -575,13 +898,16 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     state.phase = "setup";
     state.view = "host";
     state.round = 0;
+    state.turn = 0;
     state.term = "";
+    state.termInTurn = 0;
     termDeck = [];
-    state.termInRound = 0;
-    state.roundDeadline = 0;
+    state.turnDeadline = 0;
     state.phaseDeadline = 0;
     state.result = "";
     state.gameOver = false;
+    state.scoreEvents = [];
+    state.termHistory = [];
     drawing = false;
     lastCell = -1;
     pixels = new Uint8Array(PIX);
@@ -596,20 +922,23 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     const now = Date.now();
     if (state.phase === "countdown" && now >= state.phaseDeadline) {
       state.phase = "drawing";
-      state.roundDeadline = now + state.roundSeconds * 1000;
-      state.phaseDeadline = state.roundDeadline;
+      state.turnDeadline = now + state.roundSeconds * 1000;
+      state.phaseDeadline = state.turnDeadline;
       state.result = "";
-      requestSend(true);
       render();
       return;
     }
-    if (state.phase === "drawing" && now >= state.roundDeadline) {
-      endRound("Die Rundenzeit ist abgelaufen.");
+    if (state.phase === "drawing" && now >= state.turnDeadline) {
+      finishTurn("Die Zeichenzeit von " + currentDrawerName() + " ist abgelaufen.", true);
       return;
     }
     if (state.phase === "termResult" && now >= state.phaseDeadline) {
-      if (now >= state.roundDeadline) endRound("Die Rundenzeit ist abgelaufen.");
+      if (now >= state.turnDeadline) finishTurn("Die Zeichenzeit von " + currentDrawerName() + " ist abgelaufen.", false);
       else beginNextTerm();
+      return;
+    }
+    if (state.phase === "turnResult" && now >= state.phaseDeadline) {
+      advanceDrawer();
       return;
     }
     if (state.phase === "countdown" || state.phase === "drawing" || state.phase === "termResult") renderClocks();
@@ -622,37 +951,165 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     const counting = state.phase === "countdown";
     $("countdown").classList.toggle("versteckt", !counting);
     if (counting) {
-      $("countdown-round").textContent = "Runde " + state.round + " / " + state.totalRounds;
-      $("countdown-name").textContent = currentDrawer();
+      $("countdown-round").textContent = "Runde " + state.round + " / " + state.totalRounds +
+        " · Zug " + (state.turn + 1) + " / " + state.players.length;
+      $("countdown-name").textContent = currentDrawerName();
       $("countdown-clock").textContent = formatClock((state.phaseDeadline - Date.now()) / 1000);
     }
   }
 
+  function renderScoreboard() {
+    const box = $("scoreboard");
+    box.innerHTML = "";
+    const standings = getStandings();
+    if (standings.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "hinweis";
+      empty.textContent = "Noch keine Wertung.";
+      box.appendChild(empty);
+      return;
+    }
+    standings.forEach((entry) => {
+      const row = document.createElement("div");
+      row.className = "spieler";
+      const label = document.createElement("span");
+      label.textContent = entry.name + (entry.memberNames.length > 0 ? " (" + entry.memberNames.join(", ") + ")" : "");
+      const points = document.createElement("span");
+      points.className = "points";
+      points.textContent = entry.score + (entry.score === 1 ? " Punkt" : " Punkte");
+      row.appendChild(label);
+      row.appendChild(points);
+      box.appendChild(row);
+    });
+  }
+
+  function renderScorePanel() {
+    const panel = $("score-panel");
+    if (state.phase !== "score") return;
+    $("score-term").textContent = "Wer hat „" + state.term + "“ Erraten?";
+    const list = $("score-players");
+    list.innerHTML = "";
+    const eligible = getEligibleScorers();
+    if (eligible.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "hinweis";
+      empty.textContent = state.playMode === "teams"
+        ? "Niemand aus dem eigenen Team kann raten. Der Zeichner selbst erhält keinen Punkt."
+        : "Es gibt keine andere Person, die einen Punkt erhalten kann.";
+      list.appendChild(empty);
+    }
+    eligible.forEach((player) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "success";
+      button.textContent = player.name + (state.playMode === "teams" ? " · " + teamName(player.teamId) : "");
+      button.addEventListener("click", () => awardPoint(player.id));
+      list.appendChild(button);
+    });
+    panel.classList.remove("versteckt");
+  }
+
+  function renderFinalResult() {
+    const standings = getStandings();
+    const winners = getWinners(standings);
+    $("final-title").textContent = winners.length === 0
+      ? "Spiel beendet"
+      : winners.length === 1 ? "Sieger: " + winners[0].name : "Gemeinsame Sieger";
+    $("final-subtitle").textContent = winners.length === 0
+      ? "Es wurde kein Punkt vergeben."
+      : winners.length === 1
+        ? winners[0].score + (winners[0].score === 1 ? " Punkt" : " Punkte")
+        : winners.map((entry) => entry.name).join(", ");
+
+    const standingList = $("final-standings");
+    standingList.innerHTML = "";
+    standings.forEach((entry, index) => {
+      const row = document.createElement("div");
+      row.className = "spieler";
+      const label = document.createElement("span");
+      label.textContent = "Platz " + getPlacement(standings, index) + " · " + entry.name +
+        (entry.memberNames.length > 0 ? " (" + entry.memberNames.join(", ") + ")" : "");
+      const points = document.createElement("span");
+      points.className = "points";
+      points.textContent = entry.score + (entry.score === 1 ? " Punkt" : " Punkte");
+      row.appendChild(label);
+      row.appendChild(points);
+      standingList.appendChild(row);
+    });
+
+    $("final-rounds").textContent = state.round + " / " + state.totalRounds;
+    $("final-terms").textContent = String(state.termHistory.length);
+    $("final-points").textContent = String(state.scoreEvents.length);
+    $("final-without-point").textContent = String(state.termHistory.filter((entry) => entry.outcome !== "point").length);
+
+    const roundList = $("final-round-summary");
+    roundList.innerHTML = "";
+    for (let roundNumber = 1; roundNumber <= state.round; roundNumber += 1) {
+      const row = document.createElement("div");
+      row.className = "spieler";
+      const terms = state.termHistory.filter((entry) => entry.round === roundNumber).length;
+      const points = state.scoreEvents.filter((entry) => entry.round === roundNumber).length;
+      row.textContent = "Runde " + roundNumber + ": " + terms + " Begriffe · " + points + " Punkte";
+      roundList.appendChild(row);
+    }
+
+    const history = $("final-history");
+    history.innerHTML = "";
+    if (state.termHistory.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "hinweis";
+      empty.textContent = "Es wurden keine Begriffe abgerechnet.";
+      history.appendChild(empty);
+    }
+    state.termHistory.slice().reverse().forEach((record) => {
+      const row = document.createElement("div");
+      row.className = "spieler";
+      const label = document.createElement("span");
+      const player = playerById(record.playerId);
+      const target = record.outcome === "point" && player
+        ? state.playMode === "teams" ? teamName(player.teamId) : player.name
+        : OUTCOME_LABELS[record.outcome] || record.outcome;
+      label.textContent = "Runde " + record.round + ", Zug " + record.turn + " · " + record.term + " · " + target;
+      row.appendChild(label);
+      history.appendChild(row);
+    });
+  }
+
   function render() {
     const setup = state.phase === "setup";
-    $("host-view").classList.toggle("versteckt", state.view !== "host");
-    $("drawer-view").classList.toggle("versteckt", state.view !== "drawer");
-    $("view-host").classList.toggle("aktiv", state.view === "host");
-    $("view-drawer").classList.toggle("aktiv", state.view === "drawer");
+    const final = state.gameOver && state.phase === "result";
+    const effectiveView = final ? "host" : state.view;
+    $("host-view").classList.toggle("versteckt", effectiveView !== "host");
+    $("drawer-view").classList.toggle("versteckt", effectiveView !== "drawer");
+    $("view-host").classList.toggle("aktiv", effectiveView === "host");
+    $("view-drawer").classList.toggle("aktiv", effectiveView === "drawer");
+    $("view-drawer").disabled = final;
     $("setup-panel").classList.toggle("versteckt", !setup);
-    $("game-panel").classList.toggle("versteckt", setup);
+    $("game-panel").classList.toggle("versteckt", setup || final);
+    $("final-panel").classList.toggle("versteckt", !final);
+    $("score-panel").classList.toggle("versteckt", state.phase !== "score");
     $("round-title").textContent = "Runde " + state.round + " / " + state.totalRounds;
-    $("game-info").textContent = "Zeichner: " + currentDrawer() + " · Begriff " + state.termInRound + " · Gesamtdauer: ca. " + formatDuration(plannedSeconds());
-    $("phase-label").textContent = state.gameOver && state.phase === "result" ? "Spiel beendet" : PHASES[state.phase];
-    $("host-result").textContent = state.phase === "termResult" || state.phase === "result" ? state.result : "";
+    $("game-info").textContent = "Zeichner: " + currentDrawerName() + " · Zug " + (state.turn + 1) + " / " + state.players.length +
+      " · Begriff " + state.termInTurn + " · Gesamtdauer: ca. " + formatDuration(plannedSeconds());
+    $("phase-label").textContent = final ? "Spiel beendet" : PHASES[state.phase];
+    $("host-result").textContent = state.phase === "termResult" || state.phase === "turnResult" || state.phase === "result" ? state.result : "";
     $("next-round").classList.toggle("versteckt", !(state.phase === "result" && !state.gameOver));
     $("abort-round").disabled = setup || state.phase === "result";
     $("game-settings").textContent = state.gameOver ? "Neues Spiel" : "Neu einrichten";
-    $("drawer-name").textContent = currentDrawer();
-    const showTerm = state.phase === "drawing";
+    $("drawer-name").textContent = currentDrawerName();
+    const showTerm = state.phase === "drawing" || state.phase === "score";
     $("term").classList.toggle("versteckt", !showTerm);
     $("term").textContent = showTerm ? state.term : "";
-    $("drawer-result").textContent = state.phase === "termResult" || state.phase === "result" ? state.result : "";
+    $("drawer-result").textContent = state.phase === "termResult" || state.phase === "turnResult" || state.phase === "result" ? state.result : "";
     $("drawer-hint").textContent = setup ? "Noch nicht gestartet." : state.phase === "drawing" ? "" : PHASES[state.phase];
     const canDraw = state.phase === "drawing";
+    $("drawing-actions").classList.toggle("versteckt", !canDraw);
     ["tool-pen", "tool-eraser", "tool-fill", "tool-clear", "correct", "skip"].forEach((id) => { $(id).disabled = !canDraw; });
     colorButtons.forEach((button) => { button.disabled = !canDraw; });
     board.classList.toggle("nicht-aktiv", !canDraw);
+    renderScoreboard();
+    if (state.phase === "score") renderScorePanel();
+    if (final) renderFinalResult();
     renderClocks();
     drawBoard();
   }
@@ -732,7 +1189,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   }
 
   board.addEventListener("pointerdown", (event) => {
-    if (state.phase !== "drawing") return;
+    if (state.phase !== "drawing" || Date.now() >= state.turnDeadline) return;
     const cell = cellFromEvent(event);
     if (cell < 0) return;
     board.setPointerCapture(event.pointerId);
@@ -750,7 +1207,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     event.preventDefault();
   });
   board.addEventListener("pointermove", (event) => {
-    if (!drawing || state.phase !== "drawing" || tool === "fill") return;
+    if (!drawing || state.phase !== "drawing" || Date.now() >= state.turnDeadline || tool === "fill") return;
     const cell = cellFromEvent(event);
     if (cell < 0) { lastCell = -1; return; }
     const value = tool === "eraser" ? 0 : color;
@@ -781,8 +1238,9 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     pixels = new Uint8Array(PIX);
     pixelsChanged(true);
   });
-  $("correct").addEventListener("click", () => completeTerm("Richtig bestätigt. Im Ein-Gerät-Test gibt es keinen Punkt."));
-  $("skip").addEventListener("click", () => completeTerm("Begriff übersprungen. Kein Punkt."));
+  $("correct").addEventListener("click", openScoring);
+  $("skip").addEventListener("click", skipTerm);
+  $("no-point").addEventListener("click", noPoint);
 
   function encode(bytes) {
     let binary = "";
@@ -856,14 +1314,19 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   $("view-drawer").addEventListener("click", () => setView("drawer"));
   $("open-settings").addEventListener("click", openSettings);
   $("game-settings").addEventListener("click", openSettings);
+  $("final-new-game").addEventListener("click", openSettings);
+  $("mode-free").addEventListener("click", () => setPlayMode("free"));
+  $("mode-teams").addEventListener("click", () => setPlayMode("teams"));
   $("add-player").addEventListener("click", addPlayer);
   $("new-player").addEventListener("keydown", (event) => { if (event.key === "Enter") addPlayer(); });
+  $("add-team").addEventListener("click", addTeam);
+  $("new-team").addEventListener("keydown", (event) => { if (event.key === "Enter") addTeam(); });
   $("round-seconds").addEventListener("input", updatePlanned);
   $("total-rounds").addEventListener("input", updatePlanned);
   $("drawer-select").addEventListener("change", (event) => { state.drawer = Number(event.target.value) || 0; });
-  $("start-game").addEventListener("click", () => startRound(false));
-  $("next-round").addEventListener("click", () => startRound(true));
-  $("abort-round").addEventListener("click", () => endRound("Der Host hat die Runde abgebrochen."));
+  $("start-game").addEventListener("click", startGame);
+  $("next-round").addEventListener("click", startRound);
+  $("abort-round").addEventListener("click", () => endRound("Der Host hat die Runde abgebrochen.", true));
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
     tick();

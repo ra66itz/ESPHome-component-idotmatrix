@@ -204,31 +204,38 @@ The HTTP handler is registered via `web_server_base::add_handler()` in the compo
 Do not call `web_server_base::init()` there — that starts the HTTP server before lwIP is up and
 crashes the device in a boot loop; the `web_server` component calls `init()` itself after Wi-Fi.
 
-### Pixelmaler single-device hardware test (`/pixelmaler`)
+### Pixelmaler single-device game (`/pixelmaler`)
 
-The panel app links to a separate **Pixelmaler** page for the real-hardware test. It is intentionally
-limited to one browser:
+The panel app links to a separate **Pixelmaler** page for the real-hardware test. Version 1.12.0 keeps
+the game state in one browser and does not synchronise multiple phones:
 
 - 1 to 8 players, with no demo players preconfigured. Players can all be removed; at least one is required
-  to start. Round length and round count are adjustable, with a five-second countdown, a rotating drawer
-  and multiple terms per round. **Richtig** and **Überspringen** advance the term without awarding points.
+  to start. The two play modes are **Jeder gegen jeden** and **Teams**. Team mode requires at least two
+  represented teams and a valid team assignment for every player.
+- Every round contains one turn for each player in sequence. Each turn has its own adjustable drawing time,
+  a five-second countdown and multiple terms. The next drawer starts automatically; only a new round needs
+  a separate button press. The planned duration includes all players, rounds and countdowns.
+- After **Richtig**, the host selects the person who guessed. In free mode every other player is eligible.
+  In team mode only another member of the drawer's team is eligible, and the point goes to that team.
+  **Ohne Punkt weiter** and **Überspringen** award no point. A scoreboard is visible during play, and the
+  final page contains winners, full standings, round summaries and the term history.
 - A 32×32 canvas with pen, eraser, bucket fill and clear. Eight palette colours are stored per pixel.
   Changing the selected colour affects only new strokes and fills; existing pixels keep their colour.
-  Teams, claims, voting, scoring and synchronisation between multiple phones are not included.
+  Claims, voting and synchronisation between multiple phones are not included.
 - Drawing sends eight requests to `POST /pixelmaler/set?i=<0-7>&v=<base64>`; the last request adds
   `&last=1`. Each `v` contains 128 bytes of palette indices (0 = empty, 1-8 = the eight RGB colours),
   base64url-encoded without padding. The firmware applies the image only after all 1024 pixels have
   arrived and groups changed pixels by RGB colour for the panel's existing pixel commands. Actual colour
   output still depends on the panel and must be verified on the hardware.
-- The fixed list contains 12 terms. It is shuffled at the start of every round and drawn without
-  replacement, so a term cannot repeat within that round. After all 12 have been used, the round ends
-  with an explanatory message instead of repeating terms.
+- The fixed list contains 12 terms. It is shuffled at the start of every drawer's turn and drawn without
+  replacement, so a term cannot repeat within that turn. After all 12 have been used, the turn ends and
+  the next drawer receives a freshly shuffled stack.
 - The mobile layout uses 16 px form text, at least 44 px touch targets, a compact two-column setup,
   dynamic viewport height and safe-area padding. At Peter's explicit request, the viewport and additional
   CSS/JavaScript handlers try to block pinch zoom. Browser support varies: iOS Safari can still allow zoom,
   so this must be checked on the actual phone. The restriction can reduce accessibility.
 - The page polls `GET /mal/status` for the real BLE connection state. Opening the page does not upload an
-  old or blank image. Starting or leaving a round clears the panel. An HTTP success means that the Atom S3
+  old or blank image. Starting or leaving a turn or round clears the panel. An HTTP success means that the Atom S3
   accepted the image data, not that the physical panel has already displayed it; the test person must
   verify the panel itself. The older `/mal/set` route remains available for the original monochrome app.
 
