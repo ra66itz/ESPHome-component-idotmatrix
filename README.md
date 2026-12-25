@@ -206,18 +206,31 @@ crashes the device in a boot loop; the `web_server` component calls `init()` its
 
 ### Pixelmaler single-device hardware test (`/pixelmaler`)
 
-The panel app links to a separate **Pixelmaler** page for the first real-hardware test. It is intentionally
-limited to one browser and the existing monochrome bitmap upload:
+The panel app links to a separate **Pixelmaler** page for the real-hardware test. It is intentionally
+limited to one browser:
 
-- 2–8 players, adjustable round length and round count, a five-second countdown, a rotating drawer and
-  multiple terms per round. **Richtig** and **Überspringen** advance the term without awarding points.
-- A 32×32 canvas with pen, eraser, bucket fill and clear. The selected RGB colour applies to the **whole
-  image**, because `POST /mal/set` has one colour for the complete bitmap; actual colour output depends on
-  the panel. Teams, claims, voting, scoring and synchronisation between multiple phones are not included.
-- Drawing uses `POST /mal/set?v=…&r=…&g=…&b=…` with the wire format above and polls `GET /mal/status` for
-  the real BLE connection state. Opening the page does not upload an old or blank image. Starting or
-  leaving a round clears the panel. An HTTP success means that the Atom S3 accepted the image, not that
-  the physical panel has already displayed it; the test person must verify the panel itself.
+- 1 to 8 players, with no demo players preconfigured. Players can all be removed; at least one is required
+  to start. Round length and round count are adjustable, with a five-second countdown, a rotating drawer
+  and multiple terms per round. **Richtig** and **Überspringen** advance the term without awarding points.
+- A 32×32 canvas with pen, eraser, bucket fill and clear. Eight palette colours are stored per pixel.
+  Changing the selected colour affects only new strokes and fills; existing pixels keep their colour.
+  Teams, claims, voting, scoring and synchronisation between multiple phones are not included.
+- Drawing sends eight requests to `POST /pixelmaler/set?i=<0-7>&v=<base64>`; the last request adds
+  `&last=1`. Each `v` contains 128 bytes of palette indices (0 = empty, 1-8 = the eight RGB colours),
+  base64url-encoded without padding. The firmware applies the image only after all 1024 pixels have
+  arrived and groups changed pixels by RGB colour for the panel's existing pixel commands. Actual colour
+  output still depends on the panel and must be verified on the hardware.
+- The fixed list contains 12 terms. It is shuffled at the start of every round and drawn without
+  replacement, so a term cannot repeat within that round. After all 12 have been used, the round ends
+  with an explanatory message instead of repeating terms.
+- The mobile layout uses 16 px form text, at least 44 px touch targets, a compact two-column setup,
+  dynamic viewport height and safe-area padding. At Peter's explicit request, the viewport and additional
+  CSS/JavaScript handlers try to block pinch zoom. Browser support varies: iOS Safari can still allow zoom,
+  so this must be checked on the actual phone. The restriction can reduce accessibility.
+- The page polls `GET /mal/status` for the real BLE connection state. Opening the page does not upload an
+  old or blank image. Starting or leaving a round clears the panel. An HTTP success means that the Atom S3
+  accepted the image data, not that the physical panel has already displayed it; the test person must
+  verify the panel itself. The older `/mal/set` route remains available for the original monochrome app.
 
 ### Scratch (TurboWarp Desktop): blocks for the panel
 

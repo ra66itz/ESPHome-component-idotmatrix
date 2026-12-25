@@ -1,8 +1,9 @@
 #pragma once
 
-// Erster Pixelmaler-Hardwaretest: eine eigenstaendige Seite unter /pixelmaler.
-// Ein Browser verwaltet den Spielstand, die Bildausgabe nutzt die bereits
-// vorhandene Route /mal/set. Keine externen Abhaengigkeiten, offline am Geraet.
+// Pixelmaler-Hardwaretest: eine eigenstaendige Seite unter /pixelmaler.
+// Ein Browser verwaltet den Spielstand. Die Bildausgabe sendet acht Teile mit
+// Palettenindizes an /pixelmaler/set, damit jedes Pixel seine eigene RGB-Farbe
+// behalten kann. Keine externen Abhaengigkeiten, offline am Geraet.
 
 #include <cstddef>
 
@@ -10,7 +11,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pixelmaler &middot; Hardwaretest</title>
 <style>
   :root {
@@ -29,21 +30,35 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     --rot-dunkel: #9b4747;
   }
   * { box-sizing: border-box; }
+  html {
+    min-height: 100%;
+    background: var(--creme);
+    touch-action: pan-x pan-y;
+    overscroll-behavior: none;
+  }
   body {
     margin: 0;
     min-height: 100vh;
+    min-height: 100dvh;
+    touch-action: pan-x pan-y;
+    overscroll-behavior: none;
     font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     color: var(--nacht);
     background-color: var(--creme);
     background-image: linear-gradient(135deg, rgba(255,255,255,.72), rgba(255,255,255,0) 52%), conic-gradient(from 90deg at 50% 50%, var(--lavendel) 25%, var(--creme) 0 50%, var(--lavendel) 0 75%, var(--creme) 0);
     background-size: auto, 120px 120px;
   }
-  button, input, select { border-radius: 0; }
+  button, input, select {
+    border-radius: 0;
+    touch-action: manipulation;
+  }
   button {
     font: inherit;
-    font-size: 14px;
+    font-size: 16px;
+    line-height: 1.2;
+    min-height: 44px;
     font-weight: 700;
-    padding: 10px 14px;
+    padding: 8px 12px;
     border: 2px solid var(--linie);
     background: var(--weiss);
     color: var(--nacht);
@@ -58,38 +73,55 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   button.danger { background: var(--rot); border-color: #e7a4a4; color: var(--rot-dunkel); }
   input, select {
     font: inherit;
-    font-size: 15px;
-    padding: 9px 10px;
+    font-size: 16px;
+    line-height: 1.2;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 8px 10px;
     border: 2px solid var(--linie);
     background: var(--weiss);
     color: var(--nacht);
   }
-  input[type=number] { width: 110px; }
+  input[type=number] { width: 110px; max-width: 100%; }
   header {
-    padding: 16px;
+    padding: 12px 16px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    padding-right: calc(16px + env(safe-area-inset-right, 0px));
+    padding-left: calc(16px + env(safe-area-inset-left, 0px));
     background: rgba(255,255,255,.88);
     border-bottom: 2px solid var(--linie);
   }
   header .innen, main { max-width: 760px; margin: 0 auto; }
-  header .kopf { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  header .kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
   h1 { margin: 0; font-size: 25px; letter-spacing: .12em; text-transform: uppercase; }
   header a { color: var(--blau); font-weight: 700; }
-  .verbindung { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--grau); font-size: 14px; }
+  .verbindung { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; color: var(--grau); font-size: 14px; }
+  #verbindung { min-width: 0; overflow-wrap: anywhere; }
   .punkt { width: 10px; height: 10px; flex: none; background: #cf222e; }
   .punkt.ok { background: #2ea043; }
-  main { padding: 16px 16px 40px; }
-  nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  main {
+    padding: 12px 16px 28px;
+    padding-right: calc(16px + env(safe-area-inset-right, 0px));
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+    padding-left: calc(16px + env(safe-area-inset-left, 0px));
+  }
+  nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+  nav button { min-width: 0; padding: 8px 6px; font-size: 14px; line-height: 1.15; }
   .karte {
-    padding: 18px;
+    padding: 16px;
     border: 2px solid #ded9eb;
     background: rgba(255,255,255,.92);
     box-shadow: 0 4px 0 #e1ddec, 0 12px 22px rgba(64,58,100,.09);
   }
-  .karte + .karte { margin-top: 14px; }
-  h2 { margin: 0 0 14px; font-size: 19px; text-transform: uppercase; letter-spacing: .04em; }
-  h3 { margin: 20px 0 10px; font-size: 16px; }
-  .feld { margin-bottom: 14px; }
-  .feld > label, .label { display: block; margin-bottom: 6px; color: var(--grau); font-size: 14px; }
+  .karte + .karte { margin-top: 10px; }
+  h2 { margin: 0 0 10px; font-size: 19px; text-transform: uppercase; letter-spacing: .04em; }
+  h3 { margin: 14px 0 8px; font-size: 16px; }
+  .feld { margin-bottom: 10px; }
+  .feld > label, .label { display: block; margin-bottom: 5px; color: var(--grau); font-size: 14px; line-height: 1.2; }
+  .setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .setup-grid .feld { min-width: 0; }
+  .setup-grid input { width: 100%; min-width: 0; }
+  #drawer-select { width: 100%; }
   .zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .spielerliste { display: grid; gap: 8px; margin-top: 12px; }
   .spieler { display: flex; align-items: center; gap: 8px; padding: 9px; background: #f0edf7; }
@@ -100,7 +132,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   .versteckt { display: none !important; }
   .timer { margin-left: auto; color: var(--gold-dunkel); font-size: 46px; line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; }
   .begriff { margin: 16px 0; text-align: center; font-size: 34px; line-height: 1.15; font-weight: 900; overflow-wrap: anywhere; }
-  .brett-rahmen { width: 100%; max-width: 640px; margin: 14px auto; }
+  .brett-rahmen { width: 100%; max-width: 640px; margin: 10px auto; }
   canvas {
     display: block;
     width: 100%;
@@ -115,11 +147,11 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     box-shadow: 0 5px 0 #c9c3dc, 0 14px 22px rgba(64,58,100,.12);
   }
   canvas.nicht-aktiv { cursor: default; }
-  .werkzeuge { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+  .werkzeuge { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
   .werkzeuge button { padding: 10px; }
   .werkzeuge svg { display: block; width: 28px; height: 28px; }
   .farben { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  .farbe { width: 46px; height: 46px; padding: 0; border: 4px solid #b7b1cf; }
+  .farbe { width: 44px; height: 44px; min-height: 44px; padding: 0; border: 4px solid #b7b1cf; }
   .farbe.aktiv { border-color: var(--gold-dunkel); }
   .status { min-height: 24px; margin: 12px 0; color: var(--grau); font-size: 14px; }
   .status.ok { color: var(--gruen-dunkel); }
@@ -142,10 +174,27 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   .countdown .zahl { color: var(--gold-dunkel); font-size: clamp(76px, 22vw, 150px); line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; }
   .fuss { margin-top: 14px; color: var(--grau); font-size: 13px; text-align: center; }
   @media (max-width: 520px) {
-    main { padding: 12px 12px 32px; }
-    .karte { padding: 14px; }
-    .timer { font-size: 38px; }
+    header {
+      padding: 10px 12px;
+      padding-top: calc(10px + env(safe-area-inset-top, 0px));
+      padding-right: calc(12px + env(safe-area-inset-right, 0px));
+      padding-left: calc(12px + env(safe-area-inset-left, 0px));
+    }
+    main {
+      padding: 10px 12px 24px;
+      padding-right: calc(12px + env(safe-area-inset-right, 0px));
+      padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+      padding-left: calc(12px + env(safe-area-inset-left, 0px));
+    }
+    .karte { padding: 12px; }
+    .setup-grid { gap: 8px; }
+    .timer { font-size: 34px; }
     .begriff { font-size: 28px; }
+  }
+  @media (max-width: 350px) {
+    h1 { font-size: 22px; }
+    nav button { padding-right: 4px; padding-left: 4px; font-size: 12px; }
+    .karte { padding: 10px; }
   }
 </style>
 </head>
@@ -174,13 +223,15 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   <section id="host-view">
     <div class="karte" id="setup-panel">
       <h2>Spiel einrichten</h2>
-      <div class="feld">
-        <label for="round-seconds">Rundenlänge in Sekunden</label>
-        <input id="round-seconds" type="number" min="10" max="300" step="5" value="30">
-      </div>
-      <div class="feld">
-        <label for="total-rounds">Anzahl der Runden</label>
-        <input id="total-rounds" type="number" min="1" max="20" step="1" value="1">
+      <div class="setup-grid">
+        <div class="feld">
+          <label for="round-seconds">Rundenlänge in Sekunden</label>
+          <input id="round-seconds" type="number" min="10" max="300" step="5" value="30">
+        </div>
+        <div class="feld">
+          <label for="total-rounds">Anzahl der Runden</label>
+          <input id="total-rounds" type="number" min="1" max="20" step="1" value="1">
+        </div>
       </div>
       <div class="feld">
         <label for="drawer-select">Erster Zeichner</label>
@@ -210,7 +261,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
         <button type="button" id="game-settings">Neu einrichten</button>
       </div>
     </div>
-    <p class="fuss">Erster Hardwaretest: ein Gerät, 32&times;32 Pixel, eine Farbe für das ganze Bild. Keine Teams, Punkte oder Mehrgeräte-Synchronisation.</p>
+    <p class="fuss">Hardwaretest: ein Gerät, 1 bis 8 Spieler, 32&times;32 Pixel mit eigenen Farben. Keine Teams, Punkte oder Mehrgeräte-Synchronisation.</p>
   </section>
 
   <section id="drawer-view" class="versteckt">
@@ -235,8 +286,8 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
         </button>
       </div>
       <div class="feld" style="margin-top:16px">
-        <span class="label">Panel-Farbe für das ganze Bild; die Darstellung hängt vom Panel ab</span>
-        <div class="farben" id="colors" aria-label="Panel-Farbe auswählen"></div>
+        <span class="label">Farbe für neue Striche und Füllungen; vorhandene Pixel bleiben unverändert</span>
+        <div class="farben" id="colors" aria-label="Zeichenfarbe auswählen"></div>
       </div>
       <div class="zeile" style="justify-content:center">
         <button type="button" class="success" id="correct">Richtig</button>
@@ -261,6 +312,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
 (() => {
   "use strict";
   const N = 32, PIX = N * N, COUNTDOWN_SECONDS = 5, TERM_RESULT_MS = 1500, SEND_MS = 250;
+  const CHUNK_SIZE = 128, CHUNK_COUNT = PIX / CHUNK_SIZE;
   const TERMS = ["Katze", "Haus", "Fisch", "Auto", "Pizza", "Baum", "Blume", "Gespenst", "Fahrrad", "Sonne", "Schiff", "Schlüssel"];
   const COLORS = [
     { name: "Weiß", value: "#ffffff" }, { name: "Rot", value: "#ff3b30" },
@@ -273,14 +325,17 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   const board = $("board");
   const ctx = board.getContext("2d");
   const state = {
-    view: "host", phase: "setup", players: ["Alex", "Sam", "Kim"],
+    view: "host", phase: "setup", players: [],
     roundSeconds: 30, totalRounds: 1, round: 0, drawer: 0,
     term: "", termInRound: 0, roundDeadline: 0, phaseDeadline: 0,
     result: "", gameOver: false
   };
+  // 0 bedeutet leer, 1 bis 8 verweisen auf COLORS. Dadurch behält jedes
+  // Pixel seine eigene Farbe, auch wenn später eine andere Farbe gewählt wird.
   let pixels = new Uint8Array(PIX);
+  let termDeck = [];
   let tool = "pen";
-  let color = COLORS[0].value;
+  let color = 1;
   let drawing = false;
   let lastCell = -1;
   let panelConnected = false;
@@ -300,9 +355,17 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     return minutes > 0 ? minutes + " Min. " + seconds + " Sek." : seconds + " Sek.";
   }
   function plannedSeconds() { return state.totalRounds * (state.roundSeconds + COUNTDOWN_SECONDS); }
-  function pickNextTerm(current) {
-    const choices = TERMS.filter((entry) => entry !== current);
-    return choices[Math.floor(Math.random() * choices.length)];
+  function resetTermDeck() {
+    termDeck = TERMS.slice();
+    for (let i = termDeck.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const swap = termDeck[i];
+      termDeck[i] = termDeck[j];
+      termDeck[j] = swap;
+    }
+  }
+  function pickNextTerm() {
+    return termDeck.length > 0 ? termDeck.pop() : "";
   }
   function currentDrawer() { return state.players[state.drawer] || "Unbekannt"; }
   function timeLeft() { return state.roundDeadline ? Math.max(0, Math.ceil((state.roundDeadline - Date.now()) / 1000)) : 0; }
@@ -317,6 +380,12 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   function renderSetup() {
     const list = $("players");
     list.innerHTML = "";
+    if (state.players.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "hinweis";
+      empty.textContent = "Noch keine Spieler angelegt. Trage oben einen Namen ein.";
+      list.appendChild(empty);
+    }
     state.players.forEach((name, index) => {
       const row = document.createElement("div");
       row.className = "spieler";
@@ -325,7 +394,6 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Entfernen";
-      remove.disabled = state.players.length <= 2;
       remove.addEventListener("click", () => removePlayer(index));
       row.appendChild(label);
       row.appendChild(remove);
@@ -339,7 +407,9 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
       option.textContent = name;
       select.appendChild(option);
     });
-    select.value = String(Math.min(state.drawer, state.players.length - 1));
+    select.disabled = state.players.length === 0;
+    select.value = state.players.length > 0 ? String(Math.min(state.drawer, state.players.length - 1)) : "";
+    $("start-game").disabled = state.players.length === 0;
     $("round-seconds").value = String(state.roundSeconds);
     $("total-rounds").value = String(state.totalRounds);
     updatePlanned();
@@ -370,9 +440,8 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   }
 
   function removePlayer(index) {
-    if (state.players.length <= 2) return;
     state.players.splice(index, 1);
-    if (state.drawer >= state.players.length) state.drawer = 0;
+    if (state.players.length === 0 || state.drawer >= state.players.length) state.drawer = 0;
     else if (index < state.drawer) state.drawer -= 1;
     showSetupError("");
     renderSetup();
@@ -380,32 +449,33 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
 
   function readSetup() {
     updatePlanned();
-    state.drawer = Math.max(0, Math.min(state.players.length - 1, Number($("drawer-select").value) || 0));
-    if (state.players.length < 2) return "Es werden mindestens zwei Spieler benötigt.";
+    state.drawer = state.players.length > 0
+      ? Math.max(0, Math.min(state.players.length - 1, Number($("drawer-select").value) || 0))
+      : 0;
+    if (state.players.length < 1) return "Lege mindestens einen Spieler an.";
     if (state.players.some((name) => !name.trim())) return "Bitte für alle Spieler einen Namen eintragen.";
     return "";
   }
 
   function buildColors() {
     const box = $("colors");
-    COLORS.forEach((entry) => {
+    COLORS.forEach((entry, colorIndex) => {
+      const value = colorIndex + 1;
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "farbe" + (entry.value === color ? " aktiv" : "");
+      button.className = "farbe" + (value === color ? " aktiv" : "");
       button.style.backgroundColor = entry.value;
       button.title = entry.name;
-      button.setAttribute("aria-label", "Panel-Farbe " + entry.name);
-      button.setAttribute("aria-pressed", entry.value === color ? "true" : "false");
+      button.setAttribute("aria-label", "Zeichenfarbe " + entry.name);
+      button.setAttribute("aria-pressed", value === color ? "true" : "false");
       button.addEventListener("click", () => {
         if (state.phase !== "drawing") return;
-        color = entry.value;
+        color = value;
         colorButtons.forEach((item, index) => {
-          const active = COLORS[index].value === color;
+          const active = index + 1 === color;
           item.classList.toggle("aktiv", active);
           item.setAttribute("aria-pressed", active ? "true" : "false");
         });
-        drawBoard();
-        requestSend(true);
       });
       colorButtons.push(button);
       box.appendChild(button);
@@ -437,7 +507,8 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     if (rotate && state.round > 0) state.drawer = (state.drawer + 1) % state.players.length;
     state.round += 1;
     state.termInRound = 1;
-    state.term = pickNextTerm(state.term);
+    resetTermDeck();
+    state.term = pickNextTerm();
     state.result = "";
     state.phase = "countdown";
     state.phaseDeadline = Date.now() + COUNTDOWN_SECONDS * 1000;
@@ -452,7 +523,12 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   }
 
   function beginNextTerm() {
-    state.term = pickNextTerm(state.term);
+    const nextTerm = pickNextTerm();
+    if (!nextTerm) {
+      endRound("Alle " + TERMS.length + " Begriffe dieser Runde wurden verwendet. Die Runde endet ohne Wiederholungen.");
+      return;
+    }
+    state.term = nextTerm;
     state.termInRound += 1;
     state.result = "";
     state.phase = "drawing";
@@ -500,6 +576,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     state.view = "host";
     state.round = 0;
     state.term = "";
+    termDeck = [];
     state.termInRound = 0;
     state.roundDeadline = 0;
     state.phaseDeadline = 0;
@@ -587,8 +664,10 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     ctx.fillRect(0, 0, size, size);
     for (let index = 0; index < PIX; index += 1) {
       const x = index % N, y = Math.floor(index / N), left = x * cell, top = y * cell;
-      const set = pixels[index] === 1;
-      ctx.fillStyle = set ? color : "#e8e4f0";
+      const value = pixels[index];
+      const entry = value > 0 ? COLORS[value - 1] : null;
+      const set = Boolean(entry);
+      ctx.fillStyle = set ? entry.value : "#e8e4f0";
       ctx.fillRect(left, top, cell, cell);
       ctx.fillStyle = set ? "rgba(255,255,255,.32)" : "rgba(255,255,255,.46)";
       ctx.fillRect(left, top, cell, bevel);
@@ -660,10 +739,10 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     lastCell = -1;
     if (tool === "fill") {
       drawing = false;
-      if (floodFill(cell, 1)) pixelsChanged(true);
+      if (floodFill(cell, color)) pixelsChanged(true);
     } else {
       drawing = true;
-      const value = tool === "eraser" ? 0 : 1;
+      const value = tool === "eraser" ? 0 : color;
       pixels[cell] = value;
       lastCell = cell;
       pixelsChanged(false);
@@ -674,7 +753,7 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     if (!drawing || state.phase !== "drawing" || tool === "fill") return;
     const cell = cellFromEvent(event);
     if (cell < 0) { lastCell = -1; return; }
-    const value = tool === "eraser" ? 0 : 1;
+    const value = tool === "eraser" ? 0 : color;
     if (lastCell < 0) pixels[cell] = value;
     else paintLine(lastCell, cell, value);
     lastCell = cell;
@@ -705,15 +784,14 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
   $("correct").addEventListener("click", () => completeTerm("Richtig bestätigt. Im Ein-Gerät-Test gibt es keinen Punkt."));
   $("skip").addEventListener("click", () => completeTerm("Begriff übersprungen. Kein Punkt."));
 
-  function encode(frame) {
-    const bytes = new Uint8Array(128);
-    for (let p = 0; p < PIX; p += 1) if (frame[p]) bytes[p >> 3] |= 1 << (p & 7);
+  function encode(bytes) {
     let binary = "";
     for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
     return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
-  function rgb(hex) {
-    return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+  function encodeChunk(frame, index) {
+    const start = index * CHUNK_SIZE;
+    return encode(frame.slice(start, start + CHUNK_SIZE));
   }
 
   function requestSend(immediate) {
@@ -731,12 +809,13 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
     sendPending = false;
     sending = true;
     const snapshot = pixels.slice();
-    const sentColor = color;
-    const [r, g, b] = rgb(sentColor);
-    setStatus("Bild wird an den Atom S3 übertragen …", "");
+    setStatus("Bild wird in acht Teilen an den Atom S3 übertragen …", "");
     try {
-      const response = await fetch("/mal/set?v=" + encode(snapshot) + "&r=" + r + "&g=" + g + "&b=" + b, { method: "POST", cache: "no-store" });
-      if (!response.ok) throw new Error((await response.text()) || ("HTTP " + response.status));
+      for (let chunk = 0; chunk < CHUNK_COUNT; chunk += 1) {
+        const last = chunk === CHUNK_COUNT - 1 ? "&last=1" : "";
+        const response = await fetch("/pixelmaler/set?i=" + chunk + "&v=" + encodeChunk(snapshot, chunk) + last, { method: "POST", cache: "no-store" });
+        if (!response.ok) throw new Error((await response.text()) || ("HTTP " + response.status));
+      }
       setStatus("Bild an Atom S3 übertragen. Die Anzeige auf dem Panel bitte selbst kontrollieren.", "ok");
     } catch (error) {
       setStatus("Übertragung fehlgeschlagen: " + error.message, "fehler");
@@ -761,6 +840,17 @@ static const char PIXELMALER_HTML[] = R"PXM(<!DOCTYPE html>
       $("verbindung").textContent = "Atom S3 nicht erreichbar";
     }
   }
+
+  // Bestmoegliche Zoom-Sperre: Browser muessen diese Hinweise nicht alle
+  // beachten. Einzelne Finger bleiben fuer Scrollen und Zeichnen unveraendert.
+  function preventGestureZoom(event) { event.preventDefault(); }
+  function preventMultiTouchZoom(event) {
+    if (event.touches && event.touches.length > 1) event.preventDefault();
+  }
+  document.addEventListener("gesturestart", preventGestureZoom, { passive: false });
+  document.addEventListener("gesturechange", preventGestureZoom, { passive: false });
+  document.addEventListener("touchstart", preventMultiTouchZoom, { passive: false });
+  document.addEventListener("touchmove", preventMultiTouchZoom, { passive: false });
 
   $("view-host").addEventListener("click", () => setView("host"));
   $("view-drawer").addEventListener("click", () => setView("drawer"));
