@@ -12,6 +12,7 @@
 #include "fonts.h"
 #include "malmodus_page.h"
 #include "pixelmaler_page.h"
+#include "pixelmaler2_page.h"
 #include "pixel3x5.h"
 #include "scratch_ext.h"
 
@@ -68,6 +69,7 @@ void IDotMatrix::setup() {
     this->web_base_->add_handler(this);
     ESP_LOGI(TAG, "Malmodus-Seite: /mal");
     ESP_LOGI(TAG, "Pixelmaler-Hardwaretest: /pixelmaler");
+  ESP_LOGI(TAG, "Pixel-Maler 2: /pixelmaler2");
   }
 }
 
@@ -1128,7 +1130,7 @@ static std::string pct_decode_(const std::string &in) {
 bool IDotMatrix::canHandle(AsyncWebServerRequest *request) const {
   char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
   const auto url = request->url_to(url_buf);
-  return url == "/" || url == "/mal" || url == "/app" || url == "/pixelmaler" || url == "/pixelmaler/set" ||
+  return url == "/" || url == "/mal" || url == "/app" || url == "/pixelmaler" || url == "/pixelmaler2" || url == "/pixelmaler/set" ||
          url == "/api/state" ||
          url == "/api/text" || url == "/api/bright" || url == "/api/order" || url == "/api/screen" ||
          url == "/api/style" || url == "/api/panel" || url == "/scratch" || url == "/scratch/extension.js" ||
@@ -1152,6 +1154,13 @@ void IDotMatrix::handleRequest(AsyncWebServerRequest *request) {
   if (url == "/pixelmaler") {
     auto *resp = request->beginResponse(200, "text/html; charset=utf-8",
                                         reinterpret_cast<const uint8_t *>(PIXELMALER_HTML), PIXELMALER_HTML_SIZE);
+    resp->addHeader("Cache-Control", "no-store");
+    request->send(resp);
+    return;
+  }
+  if (url == "/pixelmaler2") {
+    auto *resp = request->beginResponse(200, "text/html; charset=utf-8",
+                                        reinterpret_cast<const uint8_t *>(PIXELMALER2_HTML), PIXELMALER2_HTML_SIZE);
     resp->addHeader("Cache-Control", "no-store");
     request->send(resp);
     return;
