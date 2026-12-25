@@ -204,6 +204,21 @@ The HTTP handler is registered via `web_server_base::add_handler()` in the compo
 Do not call `web_server_base::init()` there — that starts the HTTP server before lwIP is up and
 crashes the device in a boot loop; the `web_server` component calls `init()` itself after Wi-Fi.
 
+### Pixelmaler single-device hardware test (`/pixelmaler`)
+
+The panel app links to a separate **Pixelmaler** page for the first real-hardware test. It is intentionally
+limited to one browser and the existing monochrome bitmap upload:
+
+- 2–8 players, adjustable round length and round count, a five-second countdown, a rotating drawer and
+  multiple terms per round. **Richtig** and **Überspringen** advance the term without awarding points.
+- A 32×32 canvas with pen, eraser, bucket fill and clear. The selected RGB colour applies to the **whole
+  image**, because `POST /mal/set` has one colour for the complete bitmap; actual colour output depends on
+  the panel. Teams, claims, voting, scoring and synchronisation between multiple phones are not included.
+- Drawing uses `POST /mal/set?v=…&r=…&g=…&b=…` with the wire format above and polls `GET /mal/status` for
+  the real BLE connection state. Opening the page does not upload an old or blank image. Starting or
+  leaving a round clears the panel. An HTTP success means that the Atom S3 accepted the image, not that
+  the physical panel has already displayed it; the test person must verify the panel itself.
+
 ### Scratch (TurboWarp Desktop): blocks for the panel
 
 Plain Scratch cannot talk to Bluetooth or arbitrary HTTP endpoints, so the panel ships a small
