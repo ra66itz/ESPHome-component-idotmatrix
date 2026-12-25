@@ -1,0 +1,77 @@
+name: ESPHome Test-Build
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esphome-test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: ESPHome installieren
+        run: python -m pip install "esphome==2026.12.1"
+
+      - name: ESPHome-Cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/esphome
+          key: esphome-test-${{ runner.os }}-2026.12.1-${{ hashFiles('idotmatrix-finder.yaml', 'idotmatrix-panel.yaml', 'idotmatrix-ESP32-S3.yaml', 'components/idotmatrix/**') }}
+          restore-keys: |
+            esphome-test-${{ runner.os }}-2026.12.1-
+
+      - name: Finder-Konfiguration pruefen
+        run: esphome config idotmatrix-finder.yaml
+
+      - name: Panel-Konfiguration mit lokaler Komponente pruefen
+        run: esphome -s ext_source "$PWD/components" config idotmatrix-panel.yaml
+
+      - name: Beispielkonfiguration mit synthetischen Testdaten pruefen
+        run: |
+          cat > secrets.yaml <<'EOF'
+          wifi_ssid: "Testnetz"
+          wifi_password: "nur-fuer-den-test"
+          hotspot_password: "nur-fuer-den-test"
+          idotmatrix_mac: "02:00:00:00:00:01"
+          esphome_api_key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+          esphome_ota_password: "nur-fuer-den-test"
+          EOF
+          esphome config idotmatrix-ESP32-S3.yaml
+          rm secrets.yaml
+
+      - name: Finder-Firmware bauen
+        run: esphome compile idotmatrix-finder.yaml
+
+      - name: Panel-Firmware mit lokaler Komponente bauen
+        run: esphome -s ext_source "$PWD/components" compile idotmatrix-panel.yaml
+
+      - name: Finder-Firmware als Download-Artefakt bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: idotmatrix-finder-test
+          path: |
+            .esphome/build/idotmatrix-finder/build/firmware.bin
+            .esphome/build/idotmatrix-finder/build/firmware.factory.bin
+          if-no-files-found: error
+
+      - name: Panel-Firmware als Download-Artefakt bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: idotmatrix-panel-test
+          path: |
+            .esphome/build/idotmatrix-panel/build/firmware.bin
+            .esphome/build/idotmatrix-panel/build/firmware.factory.bin
+          if-no-files-found: error
