@@ -8,15 +8,15 @@
 substitutions:
   name: idotmatrix-panel
   friendly_name: iDotMatrix Panel
-  # Quelle des Bausteins; CI überschreibt das mit dem lokalen Pfad
-  ext_source: github://tilllt/ESPHome-component-idotmatrix@main
+  # Lokale Komponente aus ./components; CI kann ext_source weiterhin überschreiben
+  ext_source: components
 
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   project:
     name: "tilllt.idotmatrix-panel"
-    version: "1.9.0"
+    version: "1.13.0"
 
 esp32:
   variant: esp32s3
@@ -43,7 +43,6 @@ improv_serial:
 
 external_components:
   - source: ${ext_source}
-    refresh: 1d
     components: [idotmatrix]
 
 esp32_ble_tracker:

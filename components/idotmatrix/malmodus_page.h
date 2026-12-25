@@ -203,6 +203,7 @@ static const char MALMODUS_HTML[] = R"MALPAGE(<!DOCTYPE html>
   <div class="innen">
     <div class="kopf">
       <h1>Panel</h1>
+      <a href="/pixelmaler" title="Pixelmaler auf der echten Hardware testen">Pixelmaler</a>
       <a href="/scratch" title="Mit Scratch das Display steuern">Scratch</a>
     </div>
     <div class="tabs" role="tablist">
